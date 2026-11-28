@@ -4,7 +4,7 @@ import type {Paint} from "./composition/material-weights.ts";
 import {TerrainWorld} from "./composition/world.ts";
 import {type Vec3,type BrushMode} from "./terrain/field.ts";
 import {meshChunk} from "./terrain/mesh.ts";
-import {Viewport} from "./rendering/viewport.ts";
+import {Viewport,type ViewMode} from "./rendering/viewport.ts";
 import "./style.css";
 const byId=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const button=(id:string)=>byId<HTMLButtonElement>(id);
@@ -19,7 +19,9 @@ const scatterOp=byId<HTMLSelectElement>("scatterOp"),density=byId<HTMLInputEleme
 const scatterSettings=():Scatter|undefined=>mode==="scatter"?{operation:scatterOp.value as Scatter["operation"],density:Number(density.value)/100,spacing_m:Number(spacing.value)}:undefined;
 let loading=false;
 let world=new TerrainWorld(),view:Viewport;
-let mode:BrushMode="add",pointer:number|null=null,pan:{id:number;x:number;y:number}|null=null,hover:Vec3|null=null;
+let mode:BrushMode="add",pointer:number|null=null,pan:{id:number;x:number;y:number;orbit:boolean}|null=null,hover:Vec3|null=null;
+const worldX=byId<HTMLInputElement>("worldX"),worldY=byId<HTMLInputElement>("worldY"),worldZ=byId<HTMLInputElement>("worldZ"),worldSpacing=byId<HTMLInputElement>("worldSpacing"),viewMode=byId<HTMLSelectElement>("viewMode"),boundsToggle=byId<HTMLInputElement>("showBounds");
+const dirty=()=>!!(world.diagnostics.edited||world.diagnostics.painted||world.diagnostics.placed);
 const radius=()=>Number(radiusInput.value);
 const settings=()=>({strength:Number(strength.value)/100,falloff:Number(falloff.value)/100,pattern:{kind:"value-noise/1" as const,seed:Number(patternSeed.value),scale_m:Number(patternScale.value),amount:Number(patternAmount.value)/100},context:{elevation_m:elevationMode.value==="all"?undefined:{...(elevationMode.value==="above"?{min:Number(elevation.value)}:{max:Number(elevation.value)}),feather:Number(elevationFeather.value)},inclination_deg:Number(maxInclination.value)===180?undefined:{max:Number(maxInclination.value),feather:0}}});
 function currentPreset(){
@@ -43,9 +45,11 @@ function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("stren
 function remesh(origins:Iterable<Vec3>){for(const o of origins)view.replace(o,meshChunk(world,o));view.placements(world.placements());}
 function sync(){
  const d=world.diagnostics;
+ stats.dataset.triangles=String(view.triangles);stats.dataset.axes="xyz-z-up";
  stats.textContent=`${view.triangles.toLocaleString()} triangles · ${view.meshCount} active mesh blocks · ${d.edited.toLocaleString()} edited samples · ${d.painted.toLocaleString()} painted samples · ${d.placed} placements`;
  for(const [k,v] of Object.entries(d))stats.dataset[k]=String(v);
  const locked=world.active||loading;
+ for(const el of [worldX,worldY,worldZ,worldSpacing,button("newWorld"),viewMode,boundsToggle,button("left"),button("right"),button("tiltUp"),button("tiltDown"),button("topView"),button("home")])el.disabled=locked;
  button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
  button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked;scatterOp.disabled=locked;density.disabled=locked;spacing.disabled=locked;brushName.disabled=locked;button("saveBrush").disabled=locked;button("openBrush").disabled=locked;
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(b.dataset.mode===mode));}
@@ -60,7 +64,10 @@ function finish(commit:boolean){
 function replay(back:boolean){if(world.active||loading)return;remesh(world.replay(back));hover=null;status.textContent=back?"Undid stroke":"Redid stroke";render();}
 function navigate(fn:()=>void){if(world.active||pan||loading)return;fn();hover=null;render();}
 function replaceWorld(next:TerrainWorld){
- world=next;hover=null;pan=null;pointer=null;
+ world=next;hover=null;pan=null;pointer=null;view.setDomain(world.domain);
+ [worldX.value,worldY.value,worldZ.value]=world.domain.dimensions_m.map(String);worldSpacing.value=String(world.spacing);
+ byId("dimensions").textContent=world.domain.dimensions_m.map(v=>v.toFixed(2).replace(/\.?0+$/,"")).join(" × ")+" m (X/Y/Z)";
+ elevation.min=String(Math.min(-16,world.domain.min[2]*world.spacing));elevation.max=String(Math.max(48,world.domain.max[2]*world.spacing));
  radiusInput.min=String(world.spacing);radiusInput.max=String(world.spacing*8);radiusInput.step=String(world.spacing);radiusInput.value=String(world.spacing*3);
  patternScale.min=String(2*world.spacing);patternScale.value=String(Math.max(Number(patternScale.value),2*world.spacing));
  byId("spacing").textContent=world.spacing+" m";brushLabels();remesh(world.domain.chunks);view.reset();render();
@@ -84,7 +91,7 @@ function bind(){
   try{
    if(file.size>32_000_000)throw Error("Terrain file exceeds 32 MB");
    const next=TerrainWorld.restore(JSON.parse(await file.text()));
-   if((world.diagnostics.edited||world.diagnostics.painted||world.diagnostics.placed)&&!confirm("Replace this landscape? Save your current work first if needed.")){status.textContent="Open canceled";return;}
+   if(dirty()&&!confirm("Replace this landscape? Save your current work first if needed.")){status.textContent="Open canceled";return;}
    replaceWorld(next);status.textContent="Terrain opened";
   }catch(e){status.textContent="Could not open terrain: "+(e instanceof Error?e.message:String(e));}
   finally{loading=false;render();}
@@ -92,21 +99,28 @@ function bind(){
  button("undo").onclick=()=>replay(true);button("redo").onclick=()=>replay(false);
  button("reset").onclick=()=>{
   if(world.active||loading)return;if((world.diagnostics.edited||world.diagnostics.painted||world.diagnostics.placed)&&!confirm("Reset the landscape and discard your current sculpting?"))return;
-  replaceWorld(new TerrainWorld());status.textContent="Fresh landscape";
+  replaceWorld(new TerrainWorld(world.spacing,world.domain.dimensions_m));status.textContent="Fresh landscape";
  };
- button("left").onclick=()=>navigate(()=>view.rotate(-Math.PI/4));button("right").onclick=()=>navigate(()=>view.rotate(Math.PI/4));button("home").onclick=()=>navigate(()=>view.reset());
+ button("newWorld").onclick=()=>{if(world.active||loading)return;try{
+  const next=new TerrainWorld(Number(worldSpacing.value),[Number(worldX.value),Number(worldY.value),Number(worldZ.value)]);
+  if(dirty()&&!confirm("Create a new workspace? Save your current world first."))return;
+  replaceWorld(next);status.textContent="New locked workspace";
+ }catch(e){status.textContent="Could not create workspace: "+(e instanceof Error?e.message:String(e));}};
+ button("left").onclick=()=>navigate(()=>view.rotate(-Math.PI/12));button("right").onclick=()=>navigate(()=>view.rotate(Math.PI/12));button("home").onclick=()=>navigate(()=>view.reset());
+ button("tiltUp").onclick=()=>navigate(()=>view.tilt(Math.PI/12));button("tiltDown").onclick=()=>navigate(()=>view.tilt(-Math.PI/12));button("topView").onclick=()=>navigate(()=>view.top());
+ viewMode.onchange=()=>navigate(()=>view.setMode(viewMode.value as ViewMode));boundsToggle.onchange=()=>navigate(()=>view.showBounds(boundsToggle.checked));
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;mode=b.dataset.mode as BrushMode;status.textContent={add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts",paint:"Paint diagnostic material weights",scatter:"Place or remove diagnostic markers"}[mode]+" · paint directly on the landscape";render();};
  for(const input of [radiusInput,strength,falloff,patternAmount,patternScale,patternSeed,elevationMode,elevation,elevationFeather,maxInclination,paintMode,balance,transition,couple,scatterOp,density,spacing])input.oninput=()=>{brushLabels();render();};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.onpointerdown=e=>{
   if(pointer!==null||pan||loading)return;canvas.focus({preventScroll:true});
-  if(e.button===1||e.button===2){e.preventDefault();pan={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);return;}
+  if(e.button===1||e.button===2){e.preventDefault();pan={id:e.pointerId,x:e.clientX,y:e.clientY,orbit:e.shiftKey};canvas.setPointerCapture(e.pointerId);return;}
   if(e.button!==0)return;hover=view.pick(e.clientX,e.clientY);if(!hover)return;
   pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);world.begin(mode,radius(),settings(),paintSettings(),scatterSettings());dab(hover);render();
  };
  canvas.onpointermove=e=>{
   if(loading)return;
-  if(pan){if(pan.id===e.pointerId){view.pan(e.clientX-pan.x,e.clientY-pan.y);pan.x=e.clientX;pan.y=e.clientY;hover=null;render();}return;}
+  if(pan){if(pan.id===e.pointerId){if(pan.orbit)view.orbit(e.clientX-pan.x,e.clientY-pan.y);else view.pan(e.clientX-pan.x,e.clientY-pan.y);pan.x=e.clientX;pan.y=e.clientY;hover=null;render();}return;}
   if(pointer!==null&&pointer!==e.pointerId)return;
   hover=view.pick(e.clientX,e.clientY);if(world.active)dab(hover);render();
  };
@@ -118,11 +132,13 @@ function bind(){
   if(e.key==="Escape"&&world.active){e.preventDefault();finish(false);return;}
   if(e.target!==canvas)return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();replay(!e.shiftKey);}
-  else if(e.key.toLowerCase()==="q")navigate(()=>view.rotate(-Math.PI/4));
-  else if(e.key.toLowerCase()==="e")navigate(()=>view.rotate(Math.PI/4));
+  else if(e.key.toLowerCase()==="q")navigate(()=>view.rotate(-Math.PI/12));
+  else if(e.key.toLowerCase()==="e")navigate(()=>view.rotate(Math.PI/12));
+  else if(e.key.toLowerCase()==="r")navigate(()=>view.tilt(Math.PI/12));
+  else if(e.key.toLowerCase()==="f")navigate(()=>view.tilt(-Math.PI/12));
  });
  new ResizeObserver(()=>view.resize()).observe(canvas);
 }
 try{
- view=new Viewport(canvas);remesh(world.domain.chunks);bind();view.resize();render();status.textContent="Ready · choose a brush and paint the landscape";
+ view=new Viewport(canvas);view.setMode("shaded");remesh(world.domain.chunks);bind();view.resize();render();status.textContent="Ready · choose a brush and paint the landscape";
 }catch(e){status.textContent="Unable to start terrain renderer: "+(e instanceof Error?e.message:String(e));throw e;}

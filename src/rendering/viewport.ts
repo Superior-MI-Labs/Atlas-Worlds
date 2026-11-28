@@ -1,17 +1,28 @@
 import * as THREE from "three";
-import {key,type Vec3,type BrushMode} from "../terrain/field.ts";
+import {key,DEFAULT_DOMAIN,type WorldDomain,type Vec3,type BrushMode} from "../terrain/field.ts";
 import {MAX_PLACEMENTS,type Placement} from "../composition/placements.ts";
 import type {MeshData} from "../terrain/mesh.ts";
+export type ViewMode="shaded"|"flat"|"wireframe"|"solid"|"overlay";
+const ISO=Math.atan(1/Math.sqrt(2)),DEG=Math.PI/180;
 export class Viewport{
  readonly renderer:THREE.WebGLRenderer;
  readonly canvas:HTMLCanvasElement;
  #scene=new THREE.Scene();
  #camera=new THREE.OrthographicCamera(-1,1,1,-1,.1,300);
  #target=new THREE.Vector3(0,0,0);
- #yaw=Math.PI/4;
+ #yaw=-Math.PI/4;
+ #pitch=ISO;
+ #targetYaw=this.#yaw;
+ #targetPitch=this.#pitch;
+ #animation:number|null=null;
+ #domain=DEFAULT_DOMAIN;
  #height=44;
- #meshes=new Map<string,THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>>();
- #material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1});
+ #bounds=new THREE.Box3Helper(new THREE.Box3(),0x81d0c0);
+ #showBounds=false;
+ #viewMode:ViewMode="shaded";
+ #meshes=new Map<string,THREE.Mesh<THREE.BufferGeometry,THREE.Material>>();
+ #materials={shaded:new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}),flat:new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,flatShading:true}),solid:new THREE.MeshBasicMaterial({vertexColors:true}),wireframe:new THREE.MeshBasicMaterial({color:0x9fe5d6,wireframe:true})};
+ #wireOverlay=new THREE.MeshBasicMaterial({color:0x1c3837,wireframe:true,transparent:true,opacity:.65,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
  #ray=new THREE.Raycaster();
  #brush:THREE.Mesh;
  #markers=new THREE.InstancedMesh(new THREE.ConeGeometry(.20,.65,6),new THREE.MeshStandardMaterial({color:0xe9a64a,roughness:1}),MAX_PLACEMENTS);
@@ -26,13 +37,16 @@ export class Viewport{
   this.#brush=new THREE.Mesh(new THREE.RingGeometry(.96,1,64),new THREE.MeshBasicMaterial({color:0x9af6d9,side:THREE.DoubleSide,depthTest:false,transparent:true,opacity:.95}));
   this.#brush.visible=false;this.#brush.renderOrder=100;this.#scene.add(this.#brush);
   this.#markers.count=0;this.#markers.frustumCulled=false;this.#scene.add(this.#markers);
-  this.updateCamera();
+  this.#bounds.visible=false;this.#scene.add(this.#bounds);this.setDomain(DEFAULT_DOMAIN);
  }
  get triangles(){let n=0;for(const m of this.#meshes.values())n+=m.geometry.getAttribute("position").count/3;return n;}
  get meshCount(){return this.#meshes.size;}
  updateCamera(){
-  const elevation=Math.atan(1/Math.sqrt(2)),distance=90,h=Math.cos(elevation)*distance;
+  const elevation=this.#pitch,distance=Math.max(90,Math.max(...this.#domain.dimensions_m)*3),h=Math.cos(elevation)*distance;
+  this.#camera.far=distance*4;
   this.#camera.position.copy(this.#target).add(new THREE.Vector3(Math.cos(this.#yaw)*h,Math.sin(this.#yaw)*h,Math.sin(elevation)*distance));
+  this.#camera.up.set(-Math.cos(this.#yaw)*Math.sin(elevation),-Math.sin(this.#yaw)*Math.sin(elevation),Math.cos(elevation));
+  this.canvas.dataset.yaw=String(this.#yaw/DEG);this.canvas.dataset.pitch=String(this.#pitch/DEG);
   this.#camera.lookAt(this.#target);
   const aspect=Math.max(1,this.canvas.clientWidth)/Math.max(1,this.canvas.clientHeight);
   Object.assign(this.#camera,{left:-this.#height*aspect/2,right:this.#height*aspect/2,top:this.#height/2,bottom:-this.#height/2});
@@ -50,11 +64,11 @@ export class Viewport{
   const g=new THREE.BufferGeometry();
   g.setAttribute("position",new THREE.BufferAttribute(data.positions,3));g.setAttribute("color",new THREE.BufferAttribute(data.colors,3));
   g.setAttribute("normal",new THREE.BufferAttribute(data.normals,3));g.computeBoundingSphere();
-  const mesh=new THREE.Mesh(g,this.#material);this.#meshes.set(k,mesh);this.#scene.add(mesh);
+  const mesh=new THREE.Mesh(g,this.#materials.shaded);const wire=new THREE.Mesh(g,this.#wireOverlay);wire.renderOrder=1;mesh.add(wire);this.#meshes.set(k,mesh);this.#scene.add(mesh);this.#applyView(mesh);
  }
  placements(items:readonly Placement[]){const matrix=new THREE.Matrix4();this.#markers.count=items.length;for(let i=0;i<items.length;i++){const [x,y,z]=items[i].position;matrix.makeRotationX(Math.PI/2);matrix.setPosition(x,y,z+.325);this.#markers.setMatrixAt(i,matrix);}this.#markers.instanceMatrix.needsUpdate=true;}
  pick(clientX:number,clientY:number):Vec3|null{
-  const rect=this.canvas.getBoundingClientRect();if(!rect.width||!rect.height)return null;
+  const rect=this.canvas.getBoundingClientRect();if(this.rotating||!rect.width||!rect.height)return null;
   if(clientX<rect.left||clientX>rect.right||clientY<rect.top||clientY>rect.bottom)return null;
   this.#ray.setFromCamera(new THREE.Vector2((clientX-rect.left)/rect.width*2-1,1-(clientY-rect.top)/rect.height*2),this.#camera);
   const hit=this.#ray.intersectObjects([...this.#meshes.values()],false)[0];
@@ -65,14 +79,40 @@ export class Viewport{
   this.#brush.position.set(...point);this.#brush.quaternion.copy(this.#camera.quaternion);this.#brush.scale.setScalar(radius);
   (this.#brush.material as THREE.MeshBasicMaterial).color.set({add:0x9af6d9,carve:0xffa58f,smooth:0xb3c9ff,flatten:0xf1d19c,paint:0xc2a4ff,scatter:0xe9a64a}[mode]);
  }
- rotate(delta:number){this.#yaw+=delta;this.updateCamera();}
- zoom(delta:number){this.#height=Math.max(12,Math.min(90,this.#height*Math.exp(delta*.001)));this.updateCamera();}
+ #applyView(mesh:THREE.Mesh<THREE.BufferGeometry,THREE.Material>){mesh.material=this.#materials[this.#viewMode==="overlay"?"shaded":this.#viewMode];mesh.children[0].visible=this.#viewMode==="overlay";}
+ setMode(mode:ViewMode){this.#viewMode=mode;for(const m of this.#meshes.values())this.#applyView(m);this.canvas.dataset.viewMode=mode;this.draw();}
+ showBounds(show:boolean){this.#showBounds=show;this.#bounds.visible=show;this.draw();}
+ setDomain(domain:WorldDomain){
+  this.#domain=domain;for(const m of this.#meshes.values()){this.#scene.remove(m);m.geometry.dispose();}this.#meshes.clear();
+  this.#bounds.box.set(new THREE.Vector3(...domain.min.map(v=>v*domain.spacing)),new THREE.Vector3(...domain.max.map(v=>v*domain.spacing)));this.#bounds.visible=this.#showBounds;
+  this.reset();
+ }
+ get rotating(){return this.#animation!==null;}
+ #stopAnimation(){if(this.#animation!==null)cancelAnimationFrame(this.#animation);this.#animation=null;this.#targetYaw=this.#yaw;this.#targetPitch=this.#pitch;this.canvas.dataset.rotating="false";}
+ #animate(yaw:number,pitch:number){
+  if(this.#animation!==null)cancelAnimationFrame(this.#animation);
+  const a=this.#yaw,b=this.#pitch,start=performance.now();this.#targetYaw=yaw;this.#targetPitch=pitch;this.#brush.visible=false;this.canvas.dataset.rotating="true";
+  const tick=(now:number)=>{const t=Math.min(1,(now-start)/220),ease=t*t*(3-2*t);this.#yaw=a+(yaw-a)*ease;this.#pitch=b+(pitch-b)*ease;this.updateCamera();this.draw();if(t<1)this.#animation=requestAnimationFrame(tick);else this.#stopAnimation();};
+  this.#animation=requestAnimationFrame(tick);
+ }
+ rotate(delta:number){this.#animate(this.#targetYaw+delta,this.#targetPitch);}
+ tilt(delta:number){this.#animate(this.#targetYaw,Math.max(5*DEG,Math.min(Math.PI/2,this.#targetPitch+delta)));}
+ top(){const yaw=-Math.PI/2+Math.round((this.#targetYaw+Math.PI/2)/(2*Math.PI))*2*Math.PI;this.#animate(yaw,Math.PI/2);}
+ orbit(dx:number,dy:number){this.#stopAnimation();this.#yaw-=dx*.006;this.#pitch=Math.max(5*DEG,Math.min(Math.PI/2,this.#pitch+dy*.006));this.#targetYaw=this.#yaw;this.#targetPitch=this.#pitch;this.updateCamera();}
+ dragPoint(start:Vec3,dx:number,dy:number):Vec3{
+  const factor=this.#height/Math.max(1,this.canvas.clientHeight),p=new THREE.Vector3(...start);
+  p.addScaledVector(new THREE.Vector3(1,0,0).applyQuaternion(this.#camera.quaternion),dx*factor);
+  p.addScaledVector(new THREE.Vector3(0,1,0).applyQuaternion(this.#camera.quaternion),-dy*factor);
+  return this.#domain.clamp([p.x,p.y,p.z]);
+ }
+ zoom(delta:number){this.#stopAnimation();this.#height=Math.max(4*this.#domain.spacing,Math.min(Math.max(...this.#domain.dimensions_m)*3,this.#height*Math.exp(delta*.001)));this.updateCamera();}
  pan(dx:number,dy:number){
+  this.#stopAnimation();
   const factor=this.#height/Math.max(1,this.canvas.clientHeight);
   const right=new THREE.Vector3(1,0,0).applyQuaternion(this.#camera.quaternion);
   const up=new THREE.Vector3(0,1,0).applyQuaternion(this.#camera.quaternion);
   this.#target.addScaledVector(right,-dx*factor).addScaledVector(up,dy*factor);this.updateCamera();
  }
- reset(){this.#yaw=Math.PI/4;this.#height=44;this.#target.set(0,0,0);this.updateCamera();}
+ reset(){this.#stopAnimation();this.#yaw=this.#targetYaw=-Math.PI/4;this.#pitch=this.#targetPitch=ISO;const [x,y,z]=this.#domain.dimensions_m;this.#height=Math.max(12,Math.max(x,y)*.92,z*.75);this.#target.set(0,0,0);this.updateCamera();}
  draw(){this.renderer.render(this.#scene,this.#camera);}
 }
