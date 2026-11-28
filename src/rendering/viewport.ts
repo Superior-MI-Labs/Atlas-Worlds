@@ -58,7 +58,7 @@ export class Viewport{
  brush(point:Vec3|null,radius:number,mode:BrushMode){
   this.#brush.visible=point!==null;if(!point)return;
   this.#brush.position.set(...point);this.#brush.quaternion.copy(this.#camera.quaternion);this.#brush.scale.setScalar(radius);
-  (this.#brush.material as THREE.MeshBasicMaterial).color.set({add:0x9af6d9,carve:0xffa58f,smooth:0xb3c9ff,flatten:0xf1d19c}[mode]);
+  (this.#brush.material as THREE.MeshBasicMaterial).color.set({add:0x9af6d9,carve:0xffa58f,smooth:0xb3c9ff,flatten:0xf1d19c,paint:0xc2a4ff}[mode]);
  }
  rotate(delta:number){this.#yaw+=delta;this.updateCamera();}
  zoom(delta:number){this.#height=Math.max(12,Math.min(90,this.#height*Math.exp(delta*.001)));this.updateCamera();}

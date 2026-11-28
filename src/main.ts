@@ -1,3 +1,4 @@
+import type {Paint} from "./composition/material-weights.ts";
 import {TerrainWorld} from "./composition/world.ts";
 import {chunkOrigins,type Vec3,type BrushMode} from "./terrain/field.ts";
 import {meshChunk} from "./terrain/mesh.ts";
@@ -9,20 +10,22 @@ const radiusInput=byId<HTMLInputElement>("radius"),canvas=byId<HTMLCanvasElement
 const status=byId("status"),stats=byId("stats"),strength=byId<HTMLInputElement>("strength"),falloff=byId<HTMLInputElement>("falloff"),fileInput=byId<HTMLInputElement>("openFile");
 const patternAmount=byId<HTMLInputElement>("patternAmount"),patternScale=byId<HTMLInputElement>("patternScale"),patternSeed=byId<HTMLInputElement>("patternSeed");
 const elevationMode=byId<HTMLSelectElement>("elevationMode"),elevation=byId<HTMLInputElement>("elevation"),elevationFeather=byId<HTMLInputElement>("elevationFeather"),maxInclination=byId<HTMLInputElement>("maxInclination");
+const paintMode=byId<HTMLSelectElement>("paintMode"),balance=byId<HTMLInputElement>("paintBalance"),transition=byId<HTMLInputElement>("paintTransition"),couple=byId<HTMLInputElement>("paintAlong");
+const paintSettings=():Paint|undefined=>mode==="paint"||couple.checked?{mode:paintMode.value as Paint["mode"],balance:Number(balance.value)/100,transition:Number(transition.value)/100}:undefined;
 let loading=false;
 let world=new TerrainWorld(),view:Viewport;
 let mode:BrushMode="add",pointer:number|null=null,pan:{id:number;x:number;y:number}|null=null,hover:Vec3|null=null;
 const radius=()=>Number(radiusInput.value);
 const settings=()=>({strength:Number(strength.value)/100,falloff:Number(falloff.value)/100,pattern:{kind:"value-noise/1" as const,seed:Number(patternSeed.value),scale_m:Number(patternScale.value),amount:Number(patternAmount.value)/100},context:{elevation_m:elevationMode.value==="all"?undefined:{...(elevationMode.value==="above"?{min:Number(elevation.value)}:{max:Number(elevation.value)}),feather:Number(elevationFeather.value)},inclination_deg:Number(maxInclination.value)===180?undefined:{max:Number(maxInclination.value),feather:0}}});
-function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("strengthValue").textContent=strength.value+"%";byId("falloffValue").textContent=falloff.value+"%";byId("patternAmountValue").textContent=patternAmount.value+"%";byId("patternScaleValue").textContent=patternScale.value+" m";byId("patternSeedValue").textContent=patternSeed.value;byId("elevationValue").textContent=elevation.value+" m";byId("elevationFeatherValue").textContent=elevationFeather.value+" m";byId("maxInclinationValue").textContent=maxInclination.value==="180"?"Any":maxInclination.value+"°";}
+function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("strengthValue").textContent=strength.value+"%";byId("falloffValue").textContent=falloff.value+"%";byId("patternAmountValue").textContent=patternAmount.value+"%";byId("patternScaleValue").textContent=patternScale.value+" m";byId("patternSeedValue").textContent=patternSeed.value;byId("elevationValue").textContent=elevation.value+" m";byId("elevationFeatherValue").textContent=elevationFeather.value+" m";byId("maxInclinationValue").textContent=maxInclination.value==="180"?"Any":maxInclination.value+"°";byId("paintBalanceValue").textContent=balance.value+"%";byId("paintTransitionValue").textContent=transition.value+"%";}
 function remesh(origins:Iterable<Vec3>){for(const o of origins)view.replace(o,meshChunk(world,o));}
 function sync(){
  const d=world.diagnostics;
- stats.textContent=`${view.triangles.toLocaleString()} triangles · ${view.meshCount} active mesh blocks · ${d.edited.toLocaleString()} edited samples`;
+ stats.textContent=`${view.triangles.toLocaleString()} triangles · ${view.meshCount} active mesh blocks · ${d.edited.toLocaleString()} edited samples · ${d.painted.toLocaleString()} painted samples`;
  for(const [k,v] of Object.entries(d))stats.dataset[k]=String(v);
  const locked=world.active||loading;
  button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
- button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;
+ button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked;
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(b.dataset.mode===mode));}
 }
 function render(){view.brush(hover,radius(),mode);view.draw();sync();}
@@ -53,25 +56,25 @@ function bind(){
   try{
    if(file.size>4_000_000)throw Error("Terrain file exceeds 4 MB");
    const next=TerrainWorld.restore(JSON.parse(await file.text()));
-   if(world.diagnostics.edited&&!confirm("Replace this landscape? Save your current work first if needed.")){status.textContent="Open canceled";return;}
+   if((world.diagnostics.edited||world.diagnostics.painted)&&!confirm("Replace this landscape? Save your current work first if needed.")){status.textContent="Open canceled";return;}
    replaceWorld(next);status.textContent="Terrain opened";
   }catch(e){status.textContent="Could not open terrain: "+(e instanceof Error?e.message:String(e));}
   finally{loading=false;render();}
  };
  button("undo").onclick=()=>replay(true);button("redo").onclick=()=>replay(false);
  button("reset").onclick=()=>{
-  if(world.active||loading)return;if(world.diagnostics.edited&&!confirm("Reset the landscape and discard your current sculpting?"))return;
+  if(world.active||loading)return;if((world.diagnostics.edited||world.diagnostics.painted)&&!confirm("Reset the landscape and discard your current sculpting?"))return;
   replaceWorld(new TerrainWorld());status.textContent="Fresh landscape";
  };
  button("left").onclick=()=>navigate(()=>view.rotate(-Math.PI/4));button("right").onclick=()=>navigate(()=>view.rotate(Math.PI/4));button("home").onclick=()=>navigate(()=>view.reset());
- for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;mode=b.dataset.mode as BrushMode;status.textContent={add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts"}[mode]+" · paint directly on the landscape";render();};
- for(const input of [radiusInput,strength,falloff,patternAmount,patternScale,patternSeed,elevationMode,elevation,elevationFeather,maxInclination])input.oninput=()=>{brushLabels();render();};
+ for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;mode=b.dataset.mode as BrushMode;status.textContent={add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts",paint:"Paint diagnostic material weights"}[mode]+" · paint directly on the landscape";render();};
+ for(const input of [radiusInput,strength,falloff,patternAmount,patternScale,patternSeed,elevationMode,elevation,elevationFeather,maxInclination,paintMode,balance,transition,couple])input.oninput=()=>{brushLabels();render();};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.onpointerdown=e=>{
   if(pointer!==null||pan||loading)return;canvas.focus({preventScroll:true});
   if(e.button===1||e.button===2){e.preventDefault();pan={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);return;}
   if(e.button!==0)return;hover=view.pick(e.clientX,e.clientY);if(!hover)return;
-  pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);world.begin(mode,radius(),settings());dab(hover);render();
+  pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);world.begin(mode,radius(),settings(),paintSettings());dab(hover);render();
  };
  canvas.onpointermove=e=>{
   if(loading)return;
