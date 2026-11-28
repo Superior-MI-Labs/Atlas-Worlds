@@ -69,7 +69,7 @@ export class MaterialWeights{
   assert(Array.isArray(raw)&&raw.length<=max,"Invalid material samples");
   const field=new MaterialWeights(domain),patch:MaterialPatch=new Map();
   for(const row of raw){
-   assert(Array.isArray(row)&&row.length>=5&&row.length<=3+paletteSize,"Invalid material sample");
+   assert(Array.isArray(row)&&row.length>=5&&row.length<=3+paletteSize,"Invalid material sample or palette binding");
    const p:Vec3=[row[0],row[1],row[2]],w:Weights=row.slice(3),k=key(p);
    assert(domain.inside(p,true)&&valid(w)&&!equal(w,EMPTY)&&!patch.has(k),"Invalid or duplicate material sample");
    patch.set(k,{point:p,before:EMPTY,after:w});

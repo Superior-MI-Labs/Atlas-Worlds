@@ -19,7 +19,7 @@ function migrateLegacy(raw:unknown):WorldSave{
  assert(!wrapped||Object.keys(scene).length===3&&Array.isArray(scene.placements)&&scene.placements.length>0&&scene.placements.length<=1024,"Invalid legacy scene save");
  const placements=(wrapped?scene.placements!:[]).map(raw=>{
   const p=raw as Placement,m=typeof p?.id==="string"?/^marker:(-?\d+),(-?\d+),(-?\d+)$/.exec(p.id):null;
-  assert(m&&Object.keys(p).length===3&&Array.isArray(p.position)&&p.position.length===3&&p.position.every(Number.isFinite),"Invalid legacy placement");
+  assert(m&&p.definition==="diagnostic-marker/1"&&Object.keys(p).length===3&&Array.isArray(p.position)&&p.position.length===3&&p.position.every(Number.isFinite),"Invalid legacy placement");
   return {id:"marker:"+legacyToZUp([Number(m[1]),Number(m[2]),Number(m[3])]).join(","),definition:p.definition,position:legacyToZUp(p.position)};
  });
  return {schema:"atlas-worlds-scene/2",axes:"xyz-z-up",base:"starter-island/1",spacing:s.spacing,dimensions_m:[48*s.spacing,32*s.spacing,32*s.spacing],samples:s.samples.map(row=>migrateRow(row,4)) as FieldSave["samples"],palette:"diagnostic/1",materials:(painted?s.materials!:[]).map(row=>migrateRow(row,5)) as MaterialRow[],placements,masks:[]};

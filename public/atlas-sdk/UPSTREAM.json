@@ -1,0 +1,27 @@
+{
+  "repository": "Superior-MI-Labs/Superior-MI-Icon-Atlas",
+  "commit": "7773c717d1f90aa7cdd7b121b7a37392b1439790",
+  "files": [
+    {
+      "source": "web/collection-core.js",
+      "target": "public/atlas-sdk/collection-core.js",
+      "git_blob": "b0400f85396158c830df725aacdcfe19a4f580a6"
+    },
+    {
+      "source": "web/zip-core.js",
+      "target": "public/atlas-sdk/zip-core.js",
+      "git_blob": "74d22bc8b7b951c9f01ebfe181cb91c30218e370"
+    },
+    {
+      "source": "web/vendor/jszip.min.js",
+      "target": "public/atlas-sdk/jszip.min.js",
+      "git_blob": "ff4cfd5e8fdc49176c2d1d409afa897f40be01f4"
+    },
+    {
+      "source": "LICENSE",
+      "target": "public/atlas-sdk/ATLAS-LICENSE.txt",
+      "git_blob": "d645695673349e3947e8e5ae42332d0ac3164cd7"
+    }
+  ],
+  "notice": "Exact upstream source distribution; no Worlds modifications. Atlas Apache-2.0, JSZip used under MIT."
+}
