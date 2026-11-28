@@ -1,0 +1,66 @@
+name: Qualify and publish Atlas Worlds
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('worlds-pr-{0}', github.event.pull_request.number) || 'worlds-pages' }}
+  cancel-in-progress: true
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 scripts/setup_engine.py
+      - run: node --test tests/*.test.mjs
+      - run: node --check app/main.mjs
+      - run: python3 -m pip install playwright && python3 -m playwright install --with-deps chromium
+      - name: Browser and actual Atlas dependency roundtrip
+        timeout-minutes: 12
+        run: |
+          python3 -m http.server 8000 >/tmp/atlas-worlds-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8000/index.html >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8000/index.html >/dev/null
+          python3 tests/browser.py
+          python3 tests/browser_atlas.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: atlas-worlds-qa
+          path: /tmp/atlas-worlds-*.png
+          if-no-files-found: ignore
+      - uses: actions/configure-pages@v5
+        if: github.event_name != 'pull_request'
+      - name: Assemble static application and exact engine dependency
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p _site/engine
+          cp index.html engine-lock.json _site/
+          cp -r app _site/
+          cp engine/index.html _site/engine/
+          cp -r engine/src engine/examples engine/vendor _site/engine/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: qualify
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deploy
