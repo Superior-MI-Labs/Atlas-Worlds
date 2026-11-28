@@ -26,6 +26,8 @@ Sculpt a hill, carve an interior void, cancel without changing the field, commit
 9. AI read/query/propose/apply using existing commands, with preview, conflict checking and authorization.
 10. Streaming, levels of detail and large worlds after profiling.
 
+Camera/brush input: pointer capture owns a gesture until release or cancel; temporary terrain modifier operations are latched at stroke start without modifying the selected brush or preset. Camera keys are scoped to the focused canvas and canceled on focus loss or pointer gesture start. WASD moves in the camera-relative XY plane, normalized diagonally, with Shift tripling translation speed; Q/E turns in the same frame loop. R/F and toolbar tilt remain discrete commands, and right-drag cancels an in-flight camera animation. Brush wheel modifiers update existing range settings only outside active gestures. The outer brush ring is its physical radius; the inner ring marks the 90% nominal radial-strength contour (coincident with the outer ring when falloff is sufficiently low), before pattern, protection and context effects. Existing saved brush falloff semantics are unchanged. OS-level Alt-click interception is outside browser control.
+
 No speculative empty packages or schemas. Current code implements phases 1–2 and a local diagnostic phase 3a pilot. Each new capability needs an executable end-to-end acceptance test.
 
 ## Phase 2: sculpting and local persistence
