@@ -25,7 +25,7 @@ function migrateLegacy(raw:unknown):WorldSave{
  });
  return {schema:"atlas-worlds-scene/2",axes:"xyz-z-up",base:"starter-island/1",spacing:s.spacing,dimensions_m:[48*s.spacing,32*s.spacing,32*s.spacing],samples:s.samples.map(row=>migrateRow(row,4)) as FieldSave["samples"],palette:"diagnostic/1",materials:(painted?s.materials!:[]).map(row=>migrateRow(row,5)) as MaterialRow[],placements,masks:[]};
 }
-type Stroke={mode:BrushMode;radius:number;settings:BrushSettings;planeZ:number|null;last:Vec3|null;patch:Patch;paint?:Paint;materials:MaterialPatch;scatter?:Scatter;placements:PlacementPatch;protection:Patch;anchor:Vec3|null;palette:readonly MaterialBinding[];slots:readonly [number,number]};
+type Stroke={mode:BrushMode;radius:number;settings:BrushSettings;planeZ:number|null;last:Vec3|null;patch:Patch;paint?:Paint;materials:MaterialPatch;scatter?:Scatter;placements:PlacementPatch;protection:Patch;anchor:Vec3|null;palette:readonly MaterialBinding[];slots:readonly number[]};
 // Authoritative composition boundary. Consumers never receive mutable field
 // patches. The same physical command sequence works without a UI or renderer.
 export class TerrainWorld{
