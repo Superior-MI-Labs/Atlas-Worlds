@@ -38,13 +38,13 @@ export function captureAssembly(world,addresses,anchor,{id,name}){
 }
 export function proposeTerrain(world,address,height,material){
  check([0,1,2].includes(height)&&["soil","stone","sand"].includes(material),"Invalid terrain request");
- const c=protect(world,address);return makeEditPlan(world,[{address,value:cellShape(c,uniformShape(height),material)}],"Terrain edit");
+ const c=protect(world,address),value=cellShape(c,uniformShape(height),material);if(height)value.material=material;return makeEditPlan(world,[{address,value}],"Terrain edit");
 }
 export function proposeObject(world,address,binding,id){
  const c=world.get(...address);check(within(address)&&c&&!occupied(world,address)&&!components(c),"Object target unavailable");
  const value=validateEntity({id,address,anchor:"surface",visual:checkBinding(binding)});
  check(anchorHeight(value,c,world.config.grid)!==undefined,"Object needs solid support");
- return makeEditPlan(world,[],"Place Atlas object",[{id,value}]);
+ return makeEditPlan(world,[{address,value:c}],"Place Atlas object",[{id,value}]);
 }
 export function proposeAssembly(world,raw,anchor,turns){
  const p=validateAssembly(raw),proposal=planPrefab(world,p,anchor,turns);
