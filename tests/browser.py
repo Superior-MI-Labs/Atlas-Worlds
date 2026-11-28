@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     browser=p.chromium.launch(args=["--use-angle=swiftshader","--enable-unsafe-swiftshader"])
@@ -19,6 +21,24 @@ with sync_playwright() as p:
     page.locator("#redo").click();assert int(stats.get_attribute("data-edited"))>0
     page.locator('[data-mode="carve"]').click();page.mouse.click(x,y)
     assert stats.get_attribute("data-undo")=="2"
+    page.locator('[data-mode="smooth"]').click();page.mouse.click(x,y)
+    assert stats.get_attribute("data-undo")=="3"
+    page.locator("#strength").fill("50");page.locator("#falloff").fill("60")
+    page.locator('[data-mode="flatten"]').click();page.mouse.click(x,y)
+    assert stats.get_attribute("data-undo")=="4"
+    with page.expect_download() as d:page.locator("#save").click()
+    saved=json.loads(Path(d.value.path()).read_text());assert len(saved["samples"])>0
+    fresh=browser.new_page(viewport={"width":1280,"height":850});fresh.on("pageerror",lambda e:errors.append(str(e)))
+    fresh.goto("http://127.0.0.1:4173/");fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Ready')")
+    fresh.locator("#openFile").set_input_files({"name":"terrain.json","mimeType":"application/json","buffer":json.dumps(saved).encode()})
+    fresh.wait_for_function("document.querySelector('#status').textContent==='Terrain opened'")
+    assert fresh.locator("#stats").get_attribute("data-undo")=="0"
+    with fresh.expect_download() as d:fresh.locator("#save").click()
+    assert json.loads(Path(d.value.path()).read_text())==saved
+    fresh.locator("#openFile").set_input_files({"name":"invalid.json","mimeType":"application/json","buffer":b'{"schema":"wrong"}'})
+    fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Could not open terrain')")
+    assert int(fresh.locator("#stats").get_attribute("data-edited"))==len(saved["samples"])
+    fresh.close()
     page.locator("#right").click();page.locator("#home").click()
     page.screenshot(path="/tmp/atlas-worlds-foundation.png")
     page.set_viewport_size({"width":390,"height":844})

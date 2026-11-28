@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import {key,type Vec3} from "../terrain/field.ts";
+import {key,type Vec3,type BrushMode} from "../terrain/field.ts";
 import type {MeshData} from "../terrain/mesh.ts";
 export class Viewport{
  readonly renderer:THREE.WebGLRenderer;
@@ -55,10 +55,10 @@ export class Viewport{
   const hit=this.#ray.intersectObjects([...this.#meshes.values()],false)[0];
   return hit?[hit.point.x,hit.point.y,hit.point.z]:null;
  }
- brush(point:Vec3|null,radius:number,carve:boolean){
+ brush(point:Vec3|null,radius:number,mode:BrushMode){
   this.#brush.visible=point!==null;if(!point)return;
   this.#brush.position.set(...point);this.#brush.quaternion.copy(this.#camera.quaternion);this.#brush.scale.setScalar(radius);
-  (this.#brush.material as THREE.MeshBasicMaterial).color.set(carve?0xffa58f:0x9af6d9);
+  (this.#brush.material as THREE.MeshBasicMaterial).color.set({add:0x9af6d9,carve:0xffa58f,smooth:0xb3c9ff,flatten:0xf1d19c}[mode]);
  }
  rotate(delta:number){this.#yaw+=delta;this.updateCamera();}
  zoom(delta:number){this.#height=Math.max(12,Math.min(90,this.#height*Math.exp(delta*.001)));this.updateCamera();}

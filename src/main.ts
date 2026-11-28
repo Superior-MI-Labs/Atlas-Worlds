@@ -6,45 +6,72 @@ import "./style.css";
 const byId=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const button=(id:string)=>byId<HTMLButtonElement>(id);
 const radiusInput=byId<HTMLInputElement>("radius"),canvas=byId<HTMLCanvasElement>("view");
-const status=byId("status"),stats=byId("stats");
+const status=byId("status"),stats=byId("stats"),strength=byId<HTMLInputElement>("strength"),falloff=byId<HTMLInputElement>("falloff"),fileInput=byId<HTMLInputElement>("openFile");
+let loading=false;
 let world=new TerrainWorld(),view:Viewport;
 let mode:BrushMode="add",pointer:number|null=null,pan:{id:number;x:number;y:number}|null=null,hover:Vec3|null=null;
 const radius=()=>Number(radiusInput.value);
+const settings=()=>({strength:Number(strength.value)/100,falloff:Number(falloff.value)/100});
+function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("strengthValue").textContent=strength.value+"%";byId("falloffValue").textContent=falloff.value+"%";}
 function remesh(origins:Iterable<Vec3>){for(const o of origins)view.replace(o,meshChunk(world,o));}
 function sync(){
  const d=world.diagnostics;
  stats.textContent=`${view.triangles.toLocaleString()} triangles · ${view.meshCount} active mesh blocks · ${d.edited.toLocaleString()} edited samples`;
  for(const [k,v] of Object.entries(d))stats.dataset[k]=String(v);
- button("undo").disabled=world.active||!d.undo;button("redo").disabled=world.active||!d.redo;
- button("reset").disabled=world.active;radiusInput.disabled=world.active;
- for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=world.active;b.setAttribute("aria-pressed",String(b.dataset.mode===mode));}
+ const locked=world.active||loading;
+ button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
+ button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;
+ for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(b.dataset.mode===mode));}
 }
-function render(){view.brush(hover,radius(),mode==="carve");view.draw();sync();}
+function render(){view.brush(hover,radius(),mode);view.draw();sync();}
 function dab(p:Vec3|null){if(!p){world.breakStroke();return;}remesh(world.dab(p));status.textContent="Preview · release to keep your stroke";}
 function finish(commit:boolean){
  if(!world.active)return;
  remesh(world.finish(commit));pointer=null;hover=null;
  status.textContent=commit?"Stroke applied":"Stroke canceled";render();
 }
-function replay(back:boolean){if(world.active)return;remesh(world.replay(back));hover=null;status.textContent=back?"Undid stroke":"Redid stroke";render();}
-function navigate(fn:()=>void){if(world.active||pan)return;fn();hover=null;render();}
+function replay(back:boolean){if(world.active||loading)return;remesh(world.replay(back));hover=null;status.textContent=back?"Undid stroke":"Redid stroke";render();}
+function navigate(fn:()=>void){if(world.active||pan||loading)return;fn();hover=null;render();}
+function replaceWorld(next:TerrainWorld){
+ world=next;hover=null;pan=null;pointer=null;
+ radiusInput.min=String(world.spacing);radiusInput.max=String(world.spacing*8);radiusInput.step=String(world.spacing);radiusInput.value=String(world.spacing*3);
+ byId("spacing").textContent=world.spacing+" m";brushLabels();remesh(chunkOrigins);view.reset();render();
+}
 function bind(){
+ button("save").onclick=()=>{
+  if(world.active||loading)return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(world.snapshot())],{type:"application/json"})),a=document.createElement("a");
+  a.href=url;a.download="atlas-worlds-terrain.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status.textContent="Terrain saved";
+ };
+ button("open").onclick=()=>{if(!world.active&&!loading)fileInput.click();};
+ fileInput.onchange=async()=>{
+  const file=fileInput.files?.[0];fileInput.value="";if(!file||world.active||loading)return;
+  loading=true;sync();
+  try{
+   if(file.size>4_000_000)throw Error("Terrain file exceeds 4 MB");
+   const next=TerrainWorld.restore(JSON.parse(await file.text()));
+   if(world.diagnostics.edited&&!confirm("Replace this landscape? Save your current work first if needed.")){status.textContent="Open canceled";return;}
+   replaceWorld(next);status.textContent="Terrain opened";
+  }catch(e){status.textContent="Could not open terrain: "+(e instanceof Error?e.message:String(e));}
+  finally{loading=false;render();}
+ };
  button("undo").onclick=()=>replay(true);button("redo").onclick=()=>replay(false);
  button("reset").onclick=()=>{
-  if(world.active)return;if(world.diagnostics.edited&&!confirm("Reset the landscape and discard your current sculpting?"))return;
-  world=new TerrainWorld();remesh(chunkOrigins);hover=null;status.textContent="Fresh landscape";render();
+  if(world.active||loading)return;if(world.diagnostics.edited&&!confirm("Reset the landscape and discard your current sculpting?"))return;
+  replaceWorld(new TerrainWorld());status.textContent="Fresh landscape";
  };
  button("left").onclick=()=>navigate(()=>view.rotate(-Math.PI/4));button("right").onclick=()=>navigate(()=>view.rotate(Math.PI/4));button("home").onclick=()=>navigate(()=>view.reset());
- for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active)return;mode=b.dataset.mode as BrushMode;status.textContent=mode==="add"?"Build up terrain · paint directly on the landscape":"Carve terrain · paint directly on the landscape";render();};
- radiusInput.oninput=()=>{byId("radiusValue").textContent=radius()+" m";render();};
+ for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;mode=b.dataset.mode as BrushMode;status.textContent={add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts"}[mode]+" · paint directly on the landscape";render();};
+ for(const input of [radiusInput,strength,falloff])input.oninput=()=>{brushLabels();render();};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.onpointerdown=e=>{
-  if(pointer!==null||pan)return;canvas.focus({preventScroll:true});
+  if(pointer!==null||pan||loading)return;canvas.focus({preventScroll:true});
   if(e.button===1||e.button===2){e.preventDefault();pan={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);return;}
   if(e.button!==0)return;hover=view.pick(e.clientX,e.clientY);if(!hover)return;
-  pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);world.begin(mode,radius());dab(hover);render();
+  pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);world.begin(mode,radius(),settings());dab(hover);render();
  };
  canvas.onpointermove=e=>{
+  if(loading)return;
   if(pan){if(pan.id===e.pointerId){view.pan(e.clientX-pan.x,e.clientY-pan.y);pan.x=e.clientX;pan.y=e.clientY;hover=null;render();}return;}
   if(pointer!==null&&pointer!==e.pointerId)return;
   hover=view.pick(e.clientX,e.clientY);if(world.active)dab(hover);render();

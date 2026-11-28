@@ -6,11 +6,11 @@ A paint-first world creation application for humans and AI. Build reusable, expl
 ## Development
 Requires Node 22.12+.
 ```sh
-npm install
+npm ci
 npm run dev
 npm test
 npm run build
 ```
 See [architecture and roadmap](docs/ARCHITECTURE.md).
 
-The first release is a bounded volumetric sculpting pilot: add or carve solid terrain, adjust brush radius, navigate, cancel, undo and redo. Procedural diagnostic surface colors are not published Atlas materials. No persistence, assembly import/publication, natural-language service, collision, or large-world streaming yet.
+The first release is a bounded volumetric sculpting pilot: add, carve, smooth or flatten solid terrain, adjust brush size, strength and softness, navigate, cancel, undo and redo, and save or reopen the bounded terrain. Procedural diagnostic surface colors are not published Atlas materials. No assembly import/publication, natural-language service, collision, or large-world streaming yet.
