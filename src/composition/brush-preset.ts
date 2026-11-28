@@ -4,7 +4,7 @@ import {validateScatter,type Scatter} from "./placements.ts";
 import type {SpatialPattern} from "./spatial-pattern.ts";
 // Local recipe, not an Atlas payload, world snapshot or executable program.
 export type BrushPreset=Readonly<{
- schema:"atlas-worlds-brush/1"|"atlas-worlds-brush/2";name:string;mode:BrushMode;radius_m:number;
+ schema:"atlas-worlds-brush/1"|"atlas-worlds-brush/2"|"atlas-worlds-brush/3";tool?:"builder"|"dynamic";name:string;mode:BrushMode;radius_m:number;
  settings:BrushSettings&{pattern:SpatialPattern};paint?:Paint;palette?:"diagnostic/1";scatter?:Scatter;
 }>;
 function shape(value:unknown,keys:readonly string[]){
@@ -12,11 +12,14 @@ function shape(value:unknown,keys:readonly string[]){
 }
 export function parseBrushPreset(raw:unknown,spacing:number):BrushPreset{
  const p=raw as BrushPreset;
- assert(shape(p,["schema","name","mode","radius_m","settings","paint","palette","scatter"])&&["atlas-worlds-brush/1","atlas-worlds-brush/2"].includes(p.schema),"Invalid brush preset schema");
+ assert(shape(p,["schema","name","mode","radius_m","settings","paint","palette","scatter","tool"])&&["atlas-worlds-brush/1","atlas-worlds-brush/2","atlas-worlds-brush/3"].includes(p.schema),"Invalid brush preset schema");
  assert(typeof p.name==="string"&&p.name.trim()===p.name&&p.name.length>0&&p.name.length<=80&&!/[\x00-\x1f\x7f]/.test(p.name),"Invalid brush name");
  assert(shape(p.settings,["strength","falloff","pattern","context"])&&shape(p.settings.pattern,["kind","seed","scale_m","amount"]),"Invalid preset settings");
  validateBrush(spacing,p.radius_m,p.mode,p.settings);
- assert(p.schema==="atlas-worlds-brush/2"?p.mode==="scatter"&&!!p.scatter:p.mode!=="scatter"&&p.scatter===undefined,"Invalid scatter recipe version");if(p.scatter)validateScatter(p.scatter);
+ assert(p.schema==="atlas-worlds-brush/3"?p.tool==="builder"||p.tool==="dynamic":p.tool===undefined&&["add","carve","smooth","flatten","paint","scatter"].includes(p.mode),"Invalid brush tool/version");
+ assert(p.schema==="atlas-worlds-brush/1"?p.mode!=="scatter"&&p.scatter===undefined:p.schema==="atlas-worlds-brush/2"?p.mode==="scatter"&&!!p.scatter:(p.mode==="scatter")===!!p.scatter,"Invalid scatter recipe version");if(p.scatter)validateScatter(p.scatter);
+ assert(!["mask","unmask","grab"].includes(p.mode)||!p.paint&&!p.scatter&&p.tool!=="dynamic","Standalone tool cannot combine operations");
+ assert(p.schema!=="atlas-worlds-brush/3"||p.tool==="dynamic"||p.mode==="paint"||p.paint===undefined,"Builder tool cannot include extra paint");
  assert(p.mode!=="paint"||p.paint!==undefined,"Paint settings required");
  if(p.paint!==undefined){
   assert(p.palette==="diagnostic/1"&&shape(p.paint,["mode","balance","transition"]),"Unsupported brush palette or paint settings");

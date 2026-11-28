@@ -51,10 +51,10 @@ with sync_playwright() as p:
     saved=json.loads(Path(d.value.path()).read_text());assert len(saved["samples"])>0 and len(saved["materials"])>0
     fresh=browser.new_page(viewport={"width":1280,"height":850});fresh.on("pageerror",lambda e:errors.append(str(e)))
     fresh.goto("http://127.0.0.1:4173/");fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Ready')")
-    page.locator("summary",has_text="Reusable brush preset").click();page.locator("#brushName").fill("Test patterned paint")
+    page.locator("summary",has_text="Dynamic Brush presets").click();page.locator("#brushName").fill("Test patterned paint")
     with page.expect_download() as bd:page.locator("#saveBrush").click()
     recipe=json.loads(Path(bd.value.path()).read_text());assert recipe["mode"]=="paint" and recipe["paint"]["mode"]=="pattern"
-    fresh.locator("summary",has_text="Reusable brush preset").click()
+    fresh.locator("summary",has_text="Dynamic Brush presets").click()
     fresh.locator("#brushFile").set_input_files({"name":"brush.json","mimeType":"application/json","buffer":json.dumps(recipe).encode()})
     fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Brush opened')")
     assert fresh.locator("#stats").get_attribute("data-painted")=="0" and fresh.locator("#stats").get_attribute("data-undo")=="0"
@@ -83,7 +83,7 @@ with sync_playwright() as p:
     fresh.locator("#undo").click();assert fresh.locator("#stats").get_attribute("data-placed")=="0"
     fresh.locator("#redo").click();assert int(fresh.locator("#stats").get_attribute("data-placed"))>0
     with fresh.expect_download() as d:fresh.locator("#save").click()
-    scene=json.loads(Path(d.value.path()).read_text());assert scene["schema"]=="atlas-worlds-scene/1"
+    scene=json.loads(Path(d.value.path()).read_text());assert scene["schema"]=="atlas-worlds-scene/2"
     fresh.once("dialog",lambda d:d.accept());fresh.locator("#reset").click()
     fresh.locator("#openFile").set_input_files({"name":"scene.json","mimeType":"application/json","buffer":json.dumps(scene).encode()})
     fresh.wait_for_function("document.querySelector('#status').textContent==='Terrain opened'")
@@ -91,7 +91,35 @@ with sync_playwright() as p:
     with fresh.expect_download() as d:fresh.locator("#save").click()
     assert json.loads(Path(d.value.path()).read_text())==scene
     fresh.close()
-    page.locator("#right").click();page.locator("#home").click()
+    page.locator("#right").click()
+    page.wait_for_function("document.querySelector('#view').dataset.rotating==='false'")
+    assert abs(float(canvas.get_attribute("data-yaw"))+30)<.01
+    page.locator("#tiltUp").click();page.wait_for_function("document.querySelector('#view').dataset.rotating==='false'")
+    assert 49<float(canvas.get_attribute("data-pitch"))<52
+    page.locator("#topView").click();page.wait_for_function("document.querySelector('#view').dataset.rotating==='false'")
+    assert abs(float(canvas.get_attribute("data-pitch"))-90)<.01
+    triangles=stats.get_attribute("data-triangles")
+    for mode in ["flat","wireframe","solid","overlay","mask","weights","shaded"]:
+        page.locator("#viewMode").select_option(mode);assert canvas.get_attribute("data-view-mode")==mode
+        assert stats.get_attribute("data-triangles")==triangles
+    page.locator("#home").click()
+    page.locator("summary",has_text="New locked workspace").click()
+    page.locator("#worldX").fill("32");page.locator("#worldY").fill("32");page.locator("#worldZ").fill("16");page.locator("#worldSpacing").fill("2")
+    page.once("dialog",lambda d:d.accept());page.locator("#newWorld").click()
+    assert "32 × 32 × 16" in page.locator("#dimensions").text_content()
+    assert int(stats.get_attribute("data-triangles"))<int(triangles)
+    page.locator("#showBounds").check()
+    with page.expect_download() as d:page.locator("#save").click()
+    workspace=json.loads(Path(d.value.path()).read_text());assert workspace["dimensions_m"]==[32,32,16] and workspace["spacing"]==2 and workspace["axes"]=="xyz-z-up"
+    page.locator('[data-mode="mask"]').click();page.locator("#strength").fill("100");page.locator("#falloff").fill("0")
+    page.mouse.click(x,y);assert int(stats.get_attribute("data-masked"))>0
+    page.locator("#viewMode").select_option("mask");page.locator("#clearMask").click();assert stats.get_attribute("data-masked")=="0"
+    page.locator("#undo").click();assert int(stats.get_attribute("data-masked"))>0
+    page.locator("#redo").click();assert stats.get_attribute("data-masked")=="0"
+    page.locator("#dynamicBrush").click();page.locator("#dynamicMode").select_option("inflate")
+    page.locator("#paintAlong").check();page.locator("#paintMode").select_option("mix");page.mouse.click(x,y)
+    assert int(stats.get_attribute("data-edited"))>0 and int(stats.get_attribute("data-painted"))>0
+    page.locator("#viewMode").select_option("shaded")
     page.screenshot(path="/tmp/atlas-worlds-foundation.png")
     page.set_viewport_size({"width":390,"height":844})
     page.wait_for_function("document.querySelector('#view').clientWidth>300")

@@ -25,7 +25,7 @@ test("shared transitions support hard patches and soft normalized mixing",()=>{
 });
 test("patterned sculpt reuses preview, history and save, and freezes settings",()=>{
  const a=new TerrainWorld(),b=new TerrainWorld(),plain=new TerrainWorld(),zero=new TerrainWorld();
- const mutable={...p};const center=[0,2,0];
+ const mutable={...p};const center=[0,0,2];
  a.begin("add",3,{strength:1,falloff:0,pattern:mutable});mutable.seed=99;
  b.begin("add",3,{strength:1,falloff:0,pattern:p});
  plain.begin("add",3);zero.begin("add",3,{strength:1,falloff:0,pattern:{...p,amount:0}});
