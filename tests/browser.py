@@ -26,6 +26,13 @@ with sync_playwright() as p:
     page.locator("#strength").fill("50");page.locator("#falloff").fill("60")
     page.locator('[data-mode="flatten"]').click();page.mouse.click(x,y)
     assert stats.get_attribute("data-undo")=="4"
+    page.locator("summary",has_text="Spatial pattern").click()
+    page.locator("#patternAmount").fill("100");page.locator("#patternScale").fill("4");page.locator("#patternSeed").fill("29")
+    page.locator('[data-mode="add"]').click();page.mouse.move(x,y);page.mouse.down()
+    assert page.locator("#patternAmount").is_disabled()
+    page.mouse.up();assert stats.get_attribute("data-undo")=="5"
+    page.locator("#undo").click();assert stats.get_attribute("data-undo")=="4"
+    page.locator("#redo").click();assert stats.get_attribute("data-undo")=="5"
     with page.expect_download() as d:page.locator("#save").click()
     saved=json.loads(Path(d.value.path()).read_text());assert len(saved["samples"])>0
     fresh=browser.new_page(viewport={"width":1280,"height":850});fresh.on("pageerror",lambda e:errors.append(str(e)))

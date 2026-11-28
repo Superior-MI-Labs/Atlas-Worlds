@@ -1,3 +1,4 @@
+import {patternInfluence,smoothstep,validatePattern,type SpatialPattern} from "../composition/spatial-pattern.ts";
 export type Vec3 = readonly [number,number,number];
 export type Sample = {point:Vec3; before:number; after:number};
 export type Patch = Map<string,Sample>;
@@ -16,16 +17,16 @@ Object.freeze(chunkOrigins);
 const blockKey=(p:Vec3)=>key([Math.floor(p[0]/BLOCK),Math.floor(p[1]/BLOCK),Math.floor(p[2]/BLOCK)]);
 export interface Sampler {readonly spacing:number; sample(p:Vec3):number;}
 export type BrushMode="add"|"carve"|"smooth"|"flatten";
-export type BrushSettings=Readonly<{strength:number;falloff:number}>;
+export type BrushSettings=Readonly<{strength:number;falloff:number;pattern?:SpatialPattern}>;
 export const DEFAULT_BRUSH:BrushSettings=Object.freeze({strength:1,falloff:0});
 export function validateBrush(spacing:number,radius:number,mode:BrushMode,settings:BrushSettings){
  assert(Number.isFinite(radius)&&radius>=spacing&&radius<=8*spacing&&["add","carve","smooth","flatten"].includes(mode),"Invalid brush");
  assert(Number.isFinite(settings.strength)&&settings.strength>0&&settings.strength<=1&&Number.isFinite(settings.falloff)&&settings.falloff>=0&&settings.falloff<=1,"Invalid brush settings");
+ if(settings.pattern!==undefined){validatePattern(settings.pattern);assert(settings.pattern.scale_m>=2*spacing,"Spatial pattern scale below sample resolution");}
 }
 export function validateCenter(center:Vec3,spacing:number){
  assert(Array.isArray(center)&&center.length===3&&center.every((v,i)=>Number.isFinite(v)&&v>=MIN[i]*spacing&&v<=MAX[i]*spacing),"Invalid brush center");
 }
-const smoothstep=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const NEIGHBORS:Vec3[]=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 type SavedSample=[number,number,number,number];
 export type FieldSave={schema:"atlas-worlds-terrain/1";base:"starter-island/1";spacing:number;samples:SavedSample[]};
@@ -66,7 +67,7 @@ export class ScalarField {
    else if(mode==="carve")target=Math.max(old,-d);
    else if(mode==="flatten")target=y*this.spacing-planeY;
    else target=NEIGHBORS.reduce((sum,n)=>sum+this.sample([x+n[0],y+n[1],z+n[2]],patch),0)/NEIGHBORS.length;
-   const weight=settings.strength*(1-settings.falloff*smoothstep(distance/radius));
+   const weight=settings.strength*(1-settings.falloff*smoothstep(distance/radius))*patternInfluence(settings.pattern,[x*this.spacing,y*this.spacing,z*this.spacing]);
    const after=weight===1?target:old+(target-old)*weight;
    if(after!==old)changes.push({point:p,before:patch.get(key(p))?.before??this.sample(p),after});
   }
