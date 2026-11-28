@@ -1,6 +1,6 @@
 import {assert,key,type Vec3,type WorldDomain} from "../terrain/field.ts";
 import {validatePalette,copyPlacementBinding,type MaterialBinding} from "./content-binding.ts";
-import {MAX_PLACEMENTS,type Placement} from "./placements.ts";
+import {MAX_PLACEMENTS,validTransform,type Placement} from "./placements.ts";
 import {TOTAL,type Weights} from "./material-weights.ts";
 export const MAX_REGION_SAMPLES=65536;
 export type RegionSample=readonly [number,number,Weights];
@@ -35,10 +35,10 @@ export function parseRegion(raw:unknown):Region{
  assert(Array.isArray(r.placements)&&r.placements.length<=MAX_PLACEMENTS,"Invalid region placements");
  const ids=new Set<string>(),hi=r.counts.map(v=>v-1) as unknown as Vec3;
  const placements=r.placements.map(p=>{
-  assert(p&&typeof p==="object"&&Object.keys(p).length===3&&typeof p.id==="string"&&point(p.position),"Invalid region placement");
+  assert(p&&typeof p==="object"&&Object.keys(p).every(k=>["id","definition","position","yaw_deg","scale"].includes(k))&&validTransform(p)&&typeof p.id==="string"&&point(p.position),"Invalid region placement");
   const a=placementAnchor(p),q=p.position.map(v=>v/r.spacing) as unknown as Vec3;
   assert(within(a,[0,0,0],hi)&&within(q,[0,0,0],hi)&&Math.abs(q[0]-a[0])<1e-8&&Math.abs(q[1]-a[1])<1e-8&&q[2]>=a[2]-1e-8&&q[2]<=a[2]+1+1e-8&&!ids.has(p.id),"Invalid or duplicate region placement");
-  ids.add(p.id);return {id:p.id,definition:copyPlacementBinding(p.definition),position:[...p.position] as Vec3};
+  ids.add(p.id);return {...p,definition:copyPlacementBinding(p.definition),position:[...p.position] as Vec3};
  });
  return {schema:r.schema,axes:r.axes,spacing:r.spacing,counts:[...r.counts],bindings,samples,placements};
 }
