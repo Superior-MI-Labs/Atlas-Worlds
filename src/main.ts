@@ -42,7 +42,7 @@ let world=new TerrainWorld(),view:Viewport;
 let dynamic=false;
 const dynamicMode=byId<HTMLSelectElement>("dynamicMode");
 let grabStart:{point:Vec3;x:number;y:number}|null=null;
-let mode:BrushMode="add",pointer:number|null=null,pan:{id:number;x:number;y:number;orbit:boolean}|null=null,hover:Vec3|null=null;
+let mode:BrushMode="raise",pointer:number|null=null,pan:{id:number;x:number;y:number;orbit:boolean}|null=null,hover:Vec3|null=null;
 const worldX=byId<HTMLInputElement>("worldX"),worldY=byId<HTMLInputElement>("worldY"),worldZ=byId<HTMLInputElement>("worldZ"),worldSpacing=byId<HTMLInputElement>("worldSpacing"),viewMode=byId<HTMLSelectElement>("viewMode"),boundsToggle=byId<HTMLInputElement>("showBounds");
 const dirty=()=>!!(world.diagnostics.edited||world.diagnostics.painted||world.diagnostics.placed||world.diagnostics.masked);
 const radius=()=>Number(radiusInput.value);
@@ -66,6 +66,11 @@ function applyPreset(p:BrushPreset){
 }
 function downloadJson(value:unknown,filename:string){const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function assetLabels(){byId("materialAName").textContent=provider.name(materialSelection[0]);byId("materialBName").textContent=provider.name(materialSelection[1]);byId("spriteName").textContent=provider.name(spriteSelection??"diagnostic-marker/1");}
+function updateInspector(){
+ const kind=dynamic?"Dynamic Brush":mode==="paint"?"Paint Brush":mode==="scatter"?"Placement Brush":"Terrain Brush";byId("toolHeading").textContent=kind;
+ byId("terrainProfile").hidden=kind!=="Terrain Brush";const r=radius(),power=Number(strength.value)/100,soft=Number(falloff.value)/100,sign=["lower","carve","deflate","trim"].includes(mode)?1:-1;
+ const width=100*r/(Number(radiusInput.max)||8);let d="M0 55";for(let x=0;x<=240;x+=2){const n=Math.abs(x-120)/width,y=55+(n<1?sign*32*power*(1-n*n)*(1-soft*n):0);d+=" L"+x+" "+y.toFixed(2);}d+=" L240 100 L0 100 Z";byId("profilePath").setAttribute("d",d);byId("profileSize").textContent=(r*2).toFixed(1)+" m diameter";
+}
 function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("strengthValue").textContent=strength.value+"%";byId("falloffValue").textContent=falloff.value+"%";byId("patternAmountValue").textContent=patternAmount.value+"%";byId("patternScaleValue").textContent=patternScale.value+" m";byId("patternSeedValue").textContent=patternSeed.value;byId("elevationValue").textContent=elevation.value+" m";byId("elevationFeatherValue").textContent=elevationFeather.value+" m";byId("maxInclinationValue").textContent=maxInclination.value==="180"?"Any":maxInclination.value+"°";byId("paintBalanceValue").textContent=balance.value+"%";byId("paintTransitionValue").textContent=transition.value+"%";byId("scatterDensityValue").textContent=density.value+"%";byId("scatterSpacingValue").textContent=spacing.value+" m";}
 function remesh(origins:Iterable<Vec3>){for(const o of origins)view.replace(o,meshChunk(world,o));view.atlasMaterials(world.materialBindings(),b=>provider.lookup(b));view.placements(world.placements(),b=>provider.lookup(b));}
 function sync(){
@@ -81,7 +86,7 @@ function sync(){
  button("insertRegion").disabled=locked||!region;button("clearRegion").disabled=locked||!region;
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(!dynamic&&b.dataset.mode===mode));}
 }
-function render(){view.brush(hover,radius(),mode);view.draw();sync();}
+function render(){updateInspector();view.brush(hover,radius(),mode);view.draw();sync();}
 function dab(p:Vec3|null){if(!p){world.breakStroke();return;}remesh(world.dab(p));status.textContent="Preview · release to keep your stroke";}
 function finish(commit:boolean){
  if(!world.active)return;
@@ -105,7 +110,7 @@ async function updateCatalog(){
  message.textContent="Loading Atlas catalog…";
  try{const items=await provider.candidates(byId<HTMLInputElement>("catalogSearch").value,byId<HTMLSelectElement>("catalogFilter").value as "all"|"material"|"sprite");if(generation!==catalogGeneration)return;
   box.replaceChildren();message.textContent=items.length+" candidate assets · showing "+Math.min(60,items.length);
-  for(const item of items.slice(0,60)){const row=document.createElement("div");row.className="catalog-item";const name=document.createElement("strong");name.textContent=item.name;const meta=document.createElement("small");meta.textContent=item.role==="material"?"Surface material candidate":"Static sprite candidate";row.append(name,meta);
+  for(const item of items.slice(0,60)){const row=document.createElement("div");row.className="catalog-item";const name=document.createElement("strong");name.textContent=item.name;const meta=document.createElement("small");meta.textContent=item.role==="material"?"Surface material candidate":"Static sprite candidate";const thumb=item.source.thumbnail;if(typeof thumb==="string"){try{const url=new URL(thumb,"https://superior-mi-labs.github.io/Superior-MI-Icon-Atlas/");if(url.origin==="https://superior-mi-labs.github.io"&&url.pathname.startsWith("/Superior-MI-Icon-Atlas/")){const image=document.createElement("img");image.src=url.href;image.alt="";image.loading="lazy";row.append(image);}}catch{/* unsupported preview */}}row.append(name,meta);
    for(const [label,slot] of item.role==="material"?[["Use as A",0],["Use as B",1]] as const:[["Use for scatter",2]] as const){const b=document.createElement("button");b.textContent=label;b.onclick=()=>void selectCatalog(item,slot);row.append(b);}box.append(row);
   }sync();
  }catch(e){if(generation===catalogGeneration){box.replaceChildren();message.textContent="Atlas unavailable: "+(e instanceof Error?e.message:String(e));}}
@@ -171,14 +176,14 @@ function bind(){
  button("tiltUp").onclick=()=>navigate(()=>view.tilt(Math.PI/12));button("tiltDown").onclick=()=>navigate(()=>view.tilt(-Math.PI/12));button("topView").onclick=()=>navigate(()=>view.top());
  viewMode.onchange=()=>navigate(()=>view.setMode(viewMode.value as ViewMode));boundsToggle.onchange=()=>navigate(()=>view.showBounds(boundsToggle.checked));
  button("clearMask").onclick=()=>{if(world.active||loading)return;remesh(world.clearProtection());status.textContent="Protection cleared";render();};
- button("dynamicBrush").onclick=()=>{if(world.active||loading)return;dynamic=true;mode=dynamicMode.value as BrushMode;status.textContent="Dynamic Brush · configure operations and paint";render();};
+ button("dynamicBrush").onclick=()=>{if(world.active||loading)return;dynamic=true;mode=dynamicMode.value as BrushMode;byId<HTMLDetailsElement>("paintPanel").open=true;status.textContent="Dynamic Brush · configure operations and paint";render();};
  dynamicMode.onchange=()=>{if(!dynamic||world.active||loading)return;mode=dynamicMode.value as BrushMode;render();};
- for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;dynamic=false;mode=b.dataset.mode as BrushMode;status.textContent={add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts",paint:"Paint diagnostic material weights",scatter:"Place or remove diagnostic markers",grab:"Drag terrain from a fixed anchor",mask:"Paint protected terrain",unmask:"Remove protection",inflate:"Expand local terrain surfaces",deflate:"Contract local terrain surfaces",trim:"Trim above the starting height",pinch:"Narrow terrain features",roughen:"Add terrain variation"}[mode]+" · paint directly on the landscape";render();};
+ for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;dynamic=false;mode=b.dataset.mode as BrushMode;if(mode==="paint")byId<HTMLDetailsElement>("paintPanel").open=true;if(mode==="scatter")byId<HTMLDetailsElement>("placementPanel").open=true;status.textContent={raise:"Gently raise terrain",lower:"Gently lower terrain",add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts",paint:"Paint diagnostic material weights",scatter:"Place or remove diagnostic markers",grab:"Drag terrain from a fixed anchor",mask:"Paint protected terrain",unmask:"Remove protection",inflate:"Expand local terrain surfaces",deflate:"Contract local terrain surfaces",trim:"Trim above the starting height",pinch:"Narrow terrain features",roughen:"Add terrain variation"}[mode]+" · paint directly on the landscape";render();};
  for(const input of [radiusInput,strength,falloff,patternAmount,patternScale,patternSeed,elevationMode,elevation,elevationFeather,maxInclination,paintMode,balance,transition,couple,scatterOp,density,spacing])input.oninput=()=>{brushLabels();render();};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.onpointerdown=e=>{
   if(pointer!==null||pan||loading)return;canvas.focus({preventScroll:true});
-  if(e.button===1||e.button===2){e.preventDefault();pan={id:e.pointerId,x:e.clientX,y:e.clientY,orbit:e.shiftKey};canvas.setPointerCapture(e.pointerId);return;}
+  if(e.button===1||e.button===2){e.preventDefault();pan={id:e.pointerId,x:e.clientX,y:e.clientY,orbit:e.button===2&&!e.shiftKey};canvas.setPointerCapture(e.pointerId);return;}
   if(e.button!==0)return;hover=view.pick(e.clientX,e.clientY);if(!hover)return;
   try{world.begin(mode,radius(),settings(),paintSettings(),scatterSettings());}catch(e){status.textContent="Brush rejected: "+(e instanceof Error?e.message:String(e));render();return;}
   pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);if(mode==="grab")grabStart={point:hover,x:e.clientX,y:e.clientY};dab(hover);render();
@@ -197,11 +202,12 @@ function bind(){
   if(e.key==="Escape"&&world.active){e.preventDefault();finish(false);return;}
   if(e.target!==canvas)return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();replay(!e.shiftKey);}
-  else if(e.key.toLowerCase()==="q")navigate(()=>view.rotate(-Math.PI/12));
-  else if(e.key.toLowerCase()==="e")navigate(()=>view.rotate(Math.PI/12));
+  else if(e.code==="KeyQ"&&!e.repeat)navigate(()=>view.holdRotate(-1));
+  else if(e.code==="KeyE"&&!e.repeat)navigate(()=>view.holdRotate(1));
   else if(e.key.toLowerCase()==="r")navigate(()=>view.tilt(Math.PI/12));
   else if(e.key.toLowerCase()==="f")navigate(()=>view.tilt(-Math.PI/12));
  });
+ window.addEventListener("keyup",e=>{if(e.code==="KeyQ"||e.code==="KeyE")view.holdRotate(0);});window.addEventListener("blur",()=>view.holdRotate(0));
  new ResizeObserver(()=>view.resize()).observe(canvas);
 }
 try{

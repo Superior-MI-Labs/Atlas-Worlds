@@ -56,7 +56,7 @@ with sync_playwright() as p:
     select(page,"Fixture grass","Use as A")
     select(page,"Fixture fern","Use for scatter")
     page.locator("#catalogToggle").click()
-    page.locator("summary",has_text="Material composition pilot").click()
+    page.locator("#paintPanel").evaluate("(e)=>e.open=true")
     page.locator("#paintBalance").fill("0")
     page.locator('[data-mode="paint"]').click()
     stroke(page)
@@ -70,7 +70,7 @@ with sync_playwright() as p:
     recipe=download(page,"#saveBrush")
     assert recipe["schema"]=="atlas-worlds-brush/4"
     assert recipe["paint"]["selection"][0]["ref"]["archive_sha256"]==digest
-    page.locator("summary",has_text="Spatial placement pilot").click()
+    page.locator("#placementPanel").evaluate("(e)=>e.open=true")
     page.locator("#scatterDensity").fill("100");page.locator("#scatterSpacing").fill("1")
     page.locator('[data-mode="scatter"]').click();stroke(page)
     page.wait_for_function("Number(document.querySelector('#view').dataset.sprites)>0")

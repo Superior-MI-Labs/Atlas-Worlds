@@ -1,0 +1,2 @@
+import test from "node:test";import assert from "node:assert/strict";import {TerrainWorld} from "../src/composition/world.ts";
+test("gentle raise is bounded and radius does not increase center displacement",()=>{for(const r of [2,6]){const w=new TerrainWorld(),old=w.sample([0,0,0]);w.begin("raise",r);w.dab([0,0,0]);assert.ok(w.sample([0,0,0])<old);assert.ok(old-w.sample([0,0,0])<=.251);w.finish(false);}});
