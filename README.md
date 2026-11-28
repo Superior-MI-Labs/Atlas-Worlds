@@ -1,12 +1,16 @@
 # Atlas Worlds
-A spatial composition workbench in the Superior MI Atlas ecosystem. Create terrain, place published Atlas artwork, capture reusable spatial assemblies, preview their placement and commit reviewed changes.
+A paint-first world creation application for humans and AI. Build reusable, explorable environments from Atlas content. Independent continuous 3D spatial foundation; an isometric view is a camera choice.
 
-[Open Atlas Worlds](https://superior-mi-labs.github.io/Atlas-Worlds/) (available after qualified Pages deployment).
+[Open Atlas Worlds](https://superior-mi-labs.github.io/Atlas-Worlds/)
 
-This initial workbench imports the qualified Hex World engine at an exact commit in engine-lock.json. The full original builder is also served under engine/ as a reference application; no copied engine implementation is maintained here. Read [architecture and scope](docs/ARCHITECTURE.md).
+## Development
+Requires Node 22.12+.
+```sh
+npm install
+npm run dev
+npm test
+npm run build
+```
+See [architecture and roadmap](docs/ARCHITECTURE.md).
 
-## Develop locally
-Run `python3 scripts/setup_engine.py` to check out the exact public dependency. Serve the repository root with `python3 -m http.server 8000`, then open http://localhost:8000. Node 22: `node --test tests/*.test.mjs`. Browser QA: install Playwright/Chromium, start the server, run `python3 tests/browser.py`. The separate actual Atlas test requires network access. No API key or server is needed for the workbench.
-
-## Status
-Prototype: native smi-hex-prefab/1 import/export, local assembly session, pinned static Atlas sprite placement, multi-cell terrain commands and bounded native world reopen. Publication into the Atlas catalog, nested assemblies, rich material payloads, arbitrary geometry, navigation and AI service integration are not yet implemented. Export files are not automatically published content.
+The first release is a bounded volumetric sculpting pilot: add or carve solid terrain, adjust brush radius, navigate, cancel, undo and redo. Procedural diagnostic surface colors are not published Atlas materials. No persistence, assembly import/publication, natural-language service, collision, or large-world streaming yet.
