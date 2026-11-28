@@ -8,10 +8,10 @@ import {TerrainFaceCache} from "../engine/src/terrain.mjs";
 import {fetchCatalog,searchCatalog} from "../engine/src/catalog.mjs";
 import {createAtlasSprite,resolveAtlasBinding} from "../engine/src/assets.mjs";
 import {anchorHeight,visualKey} from "../engine/src/entities.mjs";
-import {GRID,DOMAIN,createScene,checkBinding,validateAssembly,captureAssembly,proposeTerrain,proposeObject,proposeAssembly,applyProposal,newHistory} from "./commands.mjs";
+import {GRID,DOMAIN,createScene,checkBinding,validateAssembly,captureAssembly,proposeTerrainSelection,restoreScene,proposeObject,proposeAssembly,applyProposal,newHistory} from "./commands.mjs";
 
 const $=id=>document.getElementById(id),key=a=>a.join(","),known=new Set(DOMAIN.map(key));
-const world=createScene(),history=newHistory(world),meshCache=new TerrainFaceCache(world);
+let world=createScene(),history=newHistory(world),meshCache=new TerrainFaceCache(world);
 const canvas=$("terrain"),overlay=$("overlay"),ctx=overlay.getContext("2d"),gpu=createRenderer(canvas);
 const materialResponse=await fetch(new URL("../engine/examples/materials.json",import.meta.url));if(!materialResponse.ok)throw Error("Engine materials unavailable");const materials=validateMaterials(await materialResponse.json());
 let selected=[[-3,0,0]],active=selected[0],proposal=null,faces=[],dirty=true,busy=false,loaded=null,catalog=[],pan=null;
@@ -30,7 +30,7 @@ function sync(){
  $("previewAssembly").disabled=busy||!assemblies.has($("assembly").value);
  $("exportAssembly").disabled=!assemblies.has($("assembly").value);
  for(const b of document.querySelectorAll("[data-height]"))b.disabled=busy;
- $("browse").disabled=busy;$("importAssembly").disabled=busy;
+ $("browse").disabled=busy;$("importAssembly").disabled=busy;$("importWorld").disabled=busy;$("newWorld").disabled=busy;
  const a=assemblies.get($("assembly").value);$("assemblyInfo").textContent=a?a.cells.length+" solid cells · "+(a.objects?.length??0)+" pinned objects · "+a.id:"No assembly selected";
  $("footer").textContent="Atlas Worlds · "+world.entityCount+" objects · "+history.counts.undo+" undo";
 }
@@ -40,6 +40,7 @@ function select(a,extend=false){
 }
 function inputAddress(){const a=["q","r","z"].map(k=>Number($(k).value));if(!a.every(Number.isSafeInteger)||!known.has(key(a)))throw Error("Invalid active address");return a;}
 function act(fn){try{fn();}catch(e){error(e);}finally{sync();draw();}}
+function propose(fn){proposal=null;review(fn());}
 function review(plan){proposal=plan;$("status").textContent=plan.label+" · "+plan.edits.length+" cell records · "+(plan.entities?.length??0)+" objects · review before applying";sync();draw();}
 function invalidate(){proposal=null;dirty=true;}
 function addAssembly(a){if(assemblies.size>=64)throw Error("Session assembly limit reached");if(assemblies.has(a.id))throw Error("Assembly ID already in session");assemblies.set(a.id,a);$("assembly").add(new Option(a.name,a.id));$("assembly").value=a.id;sync();}
@@ -47,7 +48,7 @@ function download(value,name){const url=URL.createObjectURL(new Blob([JSON.strin
 $("selectAddress").onclick=()=>act(()=>select(inputAddress()));
 $("addAddress").onclick=()=>act(()=>select(inputAddress(),true));
 $("clearSelection").onclick=()=>act(()=>{selected=[];});
-for(const b of document.querySelectorAll("[data-height]"))b.onclick=()=>act(()=>review(proposeTerrain(world,active,Number(b.dataset.height),$("material").value)));
+for(const b of document.querySelectorAll("[data-height]"))b.onclick=()=>act(()=>propose(()=>proposeTerrainSelection(world,selected.length?selected:[active],Number(b.dataset.height),$("material").value)));
 $("discard").onclick=()=>act(()=>{proposal=null;$("status").textContent="Proposal discarded";});
 $("apply").onclick=()=>act(()=>{if(!proposal||busy)return;applyProposal(world,history,proposal);invalidate();$("status").textContent="Applied one reviewed command";});
 for(const [id,undo] of [["undo",true],["redo",false]])$(id).onclick=()=>act(()=>{if(busy)return;const label=undo?history.undo():history.redo();invalidate();$("status").textContent=label?(undo?"Undid ":"Redid ")+label:"Nothing to replay";});
@@ -55,7 +56,12 @@ $("capture").onclick=()=>act(()=>{const a=captureAssembly(world,selected,selecte
 $("assembly").onchange=sync;
 $("exportAssembly").onclick=()=>act(()=>{const a=assemblies.get($("assembly").value);if(a)download(a,"atlas-assembly.json");});
 $("saveWorld").onclick=()=>download(world.snapshot(),"atlas-world.json");
-$("previewAssembly").onclick=()=>act(()=>review(proposeAssembly(world,assemblies.get($("assembly").value),active,Number($("rotation").value))));
+function replaceWorld(next){
+ world=next;history=newHistory(world);meshCache=new TerrainFaceCache(world);
+ selected=[[-3,0,0]];active=selected[0];invalidate();pan=null;
+}
+$("newWorld").onclick=()=>act(()=>{if(busy)return;if(!confirm("Replace the current world? Export it first to keep your changes."))return;replaceWorld(createScene());$("status").textContent="New workbench scene · local assemblies retained";});
+$("previewAssembly").onclick=()=>act(()=>propose(()=>proposeAssembly(world,assemblies.get($("assembly").value),active,Number($("rotation").value))));
 async function qualify(binding){
  checkBinding(binding);const k=visualKey(binding);if(rasters.has(k))return rasters.get(k);
  if(rasters.size>=64)throw Error("Session visual binding limit reached");
@@ -67,6 +73,15 @@ async function runAsync(fn){
  if(busy)return;busy=true;sync();
  try{await fn();}catch(e){error(e);}finally{busy=false;sync();draw();}
 }
+$("importWorld").onchange=()=>runAsync(async()=>{
+ try{
+  const file=$("importWorld").files[0];if(!file)return;if(file.size>2e6)throw Error("World exceeds 2 MB");
+  const next=restoreScene(JSON.parse(await file.text()));
+  for(const e of next.entities())await qualify(e.visual);
+  if(!confirm("Replace the current world with this verified save? Export the current world first if needed."))return;
+  replaceWorld(next);$("status").textContent="World restored · "+world.entityCount+" verified objects";
+ }finally{$("importWorld").value="";}
+});
 $("importAssembly").onchange=()=>runAsync(async()=>{
  try{const file=$("importAssembly").files[0];if(!file)return;if(file.size>2e6)throw Error("Assembly exceeds 2 MB");
   const a=validateAssembly(JSON.parse(await file.text()));if(assemblies.has(a.id))throw Error("Assembly ID already in session");
@@ -92,7 +107,7 @@ function catalogCards(){
 }
 $("browse").onclick=()=>runAsync(async()=>{catalog=await fetchCatalog();catalogCards();$("status").textContent="Atlas discovery catalog connected";});
 $("search").oninput=catalogCards;
-$("placeAsset").onclick=()=>act(()=>{if(!loaded||busy)return;review(proposeObject(world,active,loaded,crypto.randomUUID()));});
+$("placeAsset").onclick=()=>act(()=>{if(!loaded||busy)return;propose(()=>proposeObject(world,active,loaded,crypto.randomUUID()));});
 function resize(){const size=viewportSize($("viewport").clientWidth,$("viewport").clientHeight);if(!size)return;camera.width=canvas.width=overlay.width=size.width;camera.height=canvas.height=overlay.height=size.height;draw();}
 function path(points,color,fill=null){if(!points.length)return;ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);for(const p of points.slice(1))ctx.lineTo(p.x,p.y);ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill();}ctx.strokeStyle=color;ctx.lineWidth=1.7;ctx.stroke();}
 function projectCell(a,points){const o=physicalPosition(...a,GRID);return points.map(p=>view([o.x+p[0],o.y+p[1],o.z+p[2]]));}

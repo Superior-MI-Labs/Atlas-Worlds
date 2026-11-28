@@ -1,6 +1,6 @@
 import test from "node:test";import assert from "node:assert/strict";
 import {World} from "../engine/src/core.mjs";import {uniformShape} from "../engine/src/geometry.mjs";
-import {createScene,checkBinding,captureAssembly,validateAssembly,proposeAssembly,proposeTerrain,proposeObject,applyProposal,newHistory} from "../app/commands.mjs";
+import {createScene,checkBinding,captureAssembly,validateAssembly,proposeAssembly,proposeTerrain,proposeTerrainSelection,restoreScene,proposeObject,applyProposal,newHistory} from "../app/commands.mjs";
 const pin="a".repeat(64),binding={manifest:"https://superior-mi-labs.github.io/Superior-MI-Icon-Atlas/demo/test.zip",archive_sha256:pin,asset:"test.region",height_ft:3};
 const source=[[-3,0,0],[-2,0,0],[-3,0,1]],anchor=source[0],meta={id:"test",name:"Test alcove"};
 test("native capture, object dependency, rotate, atomic history and exact save restore",()=>{
@@ -30,3 +30,19 @@ test("terrain edits use selected material and exact support guards",()=>{
 });
 
 test("reject unknown assembly fields rather than silently flattening runtime state",()=>{const w=createScene(),a=captureAssembly(w,source,anchor,meta);a.runtime={health:3};assert.throws(()=>validateAssembly(a),/Unsupported assembly fields/);});
+
+test("multi-cell terrain proposal is atomic, deduplicated and blocked on protected targets",()=>{
+ const w=createScene(),h=newHistory(w),cells=[[2,0,0],[2,1,0]];
+ const p=proposeTerrainSelection(w,[...cells,cells[0]],1,"sand");assert.equal(p.edits.length,2);
+ applyProposal(w,h,p);assert.equal(h.counts.undo,1);for(const a of cells)assert.equal(w.get(...a).material,"sand");
+ h.undo();for(const a of cells)assert.equal(w.get(...a).material,"air");
+ applyProposal(w,h,proposeObject(w,source[0],binding,"prop"));
+ const before=w.snapshot();assert.throws(()=>proposeTerrainSelection(w,[cells[0],source[0]],2,"soil"),/Occupied/);assert.deepEqual(w.snapshot(),before);
+});
+test("native workbench save reopens with pinned dependencies and rejects hidden unsupported data",()=>{
+ const w=createScene(),h=newHistory(w);applyProposal(w,h,proposeObject(w,source[0],binding,"prop"));
+ const raw=JSON.parse(JSON.stringify(w.snapshot()));assert.deepEqual(restoreScene(raw).snapshot(),raw);
+ const duplicate=structuredClone(raw);duplicate.chunks.push(duplicate.chunks[0]);assert.throws(()=>restoreScene(duplicate),/Incomplete/);
+ const invalid=structuredClone(raw);invalid.entities[0].visual.archive_sha256=undefined;assert.throws(()=>restoreScene(invalid),/digest/);
+ const outside=structuredClone(raw);outside.chunks.find(c=>c.address.join(",")==="0,0,0").cells.push({local:[15,15,15],value:{material:"stone",shape:uniformShape(2)}});assert.throws(()=>restoreScene(outside),/outside/);
+});
