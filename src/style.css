@@ -19,3 +19,5 @@ input[type=range]{margin:5px 0 14px} @media(max-width:740px){.tools button{min-h
 #regionTools h3{font-size:.85rem;margin:.75rem 0 .25rem}#regionTools .actions{flex-wrap:wrap}#regionStatus{font-size:.8rem;color:var(--muted,#a9bdc6)}
 
 #terrainProfile svg{width:100%;display:block}#terrainProfile small{color:#a7b8bf;font-size:10px}.catalog-item img{width:100%;height:100px;object-fit:contain;background:#101b22;border-radius:4px}#catalogResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:7px}.catalog-item{background:#20313b;border:1px solid #34434c;border-radius:6px;padding:7px}
+
+#selectTool{width:100%;margin-bottom:5px}

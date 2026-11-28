@@ -29,6 +29,7 @@ export class Viewport{
  #materials={shaded:new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}),flat:new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,flatShading:true}),solid:new THREE.MeshBasicMaterial({vertexColors:true}),wireframe:new THREE.MeshBasicMaterial({color:0x9fe5d6,wireframe:true})};
  #atlasMaterial=new AtlasSurfaceMaterial();
  #atlasTextures=new Map<HTMLCanvasElement,THREE.Texture>();
+ #markerIds:string[]=[];
  #sprites=new Map<string,{key:string;sprite:THREE.Sprite}>();
  #wireOverlay=new THREE.MeshBasicMaterial({color:0x1c3837,wireframe:true,transparent:true,opacity:.65,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
  #ray=new THREE.Raycaster();
@@ -78,16 +79,24 @@ export class Viewport{
  #texture(image:ResolvedImage){let t=this.#atlasTextures.get(image.canvas);if(!t){t=makeTexture(image);this.#atlasTextures.set(image.canvas,t);}return t;}
  atlasMaterials(bindings:readonly MaterialBinding[],lookup:(b:MaterialBinding)=>ResolvedImage|undefined){this.#atlasMaterial.update(bindings,b=>{const image=lookup(b);return image?this.#texture(image):undefined;});}
  placements(items:readonly Placement[],lookup:(b:PlacementBinding)=>ResolvedImage|undefined=()=>undefined){
-  const matrix=new THREE.Matrix4(),keep=new Set<string>();let count=0;
+  const matrix=new THREE.Matrix4(),keep=new Set<string>();let count=0;this.#markerIds=[];
   for(const item of items){const [x,y,z]=item.position,b=item.definition;
-   if(typeof b==="string"){matrix.makeRotationX(Math.PI/2);matrix.setPosition(x,y,z+.325);this.#markers.setMatrixAt(count++,matrix);continue;}
+   if(typeof b==="string"){this.#markerIds.push(item.id);matrix.makeRotationX(Math.PI/2);matrix.setPosition(x,y,z+.325);this.#markers.setMatrixAt(count++,matrix);continue;}
    const image=lookup(b);if(!image)continue;
    keep.add(item.id);const k=bindingKey(b),old=this.#sprites.get(item.id);let sprite=old?.sprite;
    if(!old||old.key!==k){if(old){this.#scene.remove(old.sprite);old.sprite.material.dispose();}sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:this.#texture(image),transparent:true,alphaTest:.02,depthWrite:false}));this.#scene.add(sprite);this.#sprites.set(item.id,{key:k,sprite});}
    sprite!.center.set(...image.pivot);sprite!.position.set(x,y,z);sprite!.scale.set(b.height_m*image.canvas.width/image.canvas.height,b.height_m,1);
   }
   for(const [id,p] of this.#sprites)if(!keep.has(id)){this.#scene.remove(p.sprite);p.sprite.material.dispose();this.#sprites.delete(id);}
-  this.#markers.count=count;this.#markers.instanceMatrix.needsUpdate=true;this.canvas.dataset.sprites=String(this.#sprites.size);
+  this.#markers.count=count;this.#markers.instanceMatrix.needsUpdate=true;if(count)this.#markers.computeBoundingSphere();this.canvas.dataset.sprites=String(this.#sprites.size);
+ }
+ pickInstance(clientX:number,clientY:number):string|null{
+  const rect=this.canvas.getBoundingClientRect();if(this.rotating||!rect.width||!rect.height)return null;
+  this.#ray.setFromCamera(new THREE.Vector2((clientX-rect.left)/rect.width*2-1,1-(clientY-rect.top)/rect.height*2),this.#camera);
+  const hit=this.#ray.intersectObjects([this.#markers,...Array.from(this.#sprites.values(),p=>p.sprite)],false)[0];if(!hit)return null;
+  const terrain=this.#ray.intersectObjects([...this.#meshes.values()],false)[0];if(terrain&&terrain.distance<hit.distance-.05)return null;
+  if(hit.object===this.#markers)return this.#markerIds[hit.instanceId??-1]??null;
+  return [...this.#sprites].find(([,p])=>p.sprite===hit.object)?.[0]??null;
  }
  pick(clientX:number,clientY:number):Vec3|null{
   const rect=this.canvas.getBoundingClientRect();if(this.rotating||!rect.width||!rect.height)return null;

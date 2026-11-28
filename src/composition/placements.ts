@@ -23,11 +23,18 @@ function valid(p:Placement,domain:WorldDomain){
  if(!p||typeof p!=="object"||Object.keys(p).length!==3||typeof p.id!=="string"||!Array.isArray(p.position)||p.position.length!==3||!domain.contains(p.position,true))return false;
  try{validatePlacementBinding(p.definition);}catch{return false;}
  const [x,y]=p.position.map(v=>v/spacing);
+ if(/^instance:[1-9]\d{0,8}$/.test(p.id))return Math.abs(x-Math.round(x))<1e-10&&Math.abs(y-Math.round(y))<1e-10;
  const match=/^marker:(-?\d+),(-?\d+),(-?\d+)$/.exec(p.id);
  return !!match&&Math.abs(Number(match[1])-x)<1e-10&&Math.abs(Number(match[2])-y)<1e-10&&p.id===idFor(Number(match[1]),Number(match[2]),Number(match[3]));
 }
 // Follow a local upward crossing, not the highest ground in a column.
 function crossings(field:Sampler,x:number,y:number){const out:number[]=[];for(let z=field.domain.min[2];z<field.domain.max[2];z++){const a=field.sample([x,y,z]),b=field.sample([x,y,z+1]);if(a<0&&b>=0)out.push((z+a/(a-b))*field.spacing);}return out;}
+export function nearestSurface(field:Sampler,point:Vec3):Vec3|null{
+ const s=field.spacing,x=Math.round(point[0]/s),y=Math.round(point[1]/s);
+ if(x<=field.domain.min[0]||x>=field.domain.max[0]||y<=field.domain.min[1]||y>=field.domain.max[1])return null;
+ const z=crossings(field,x,y).sort((a,b)=>Math.abs(a-point[2])-Math.abs(b-point[2]))[0];
+ return z!==undefined&&Math.abs(z-point[2])<=2*s&&field.domain.contains([x*s,y*s,z],true)?[x*s,y*s,z]:null;
+}
 export class Placements{
  #entries=new Map<string,Placement>();
  follow(patch:PlacementPatch,before:Sampler,after:Sampler,changed:Iterable<Vec3>){
@@ -43,6 +50,7 @@ export class Placements{
    patch.set(p.id,{before:p,after:copy({...p,position})});
   }
  }
+ nextId(){let i=1;while(this.#entries.has("instance:"+i))i++;return "instance:"+i;}
  get count(){return this.#entries.size;}
  list(patch?:PlacementPatch){const out=new Map(this.#entries);if(patch)for(const [id,e] of patch)e.after?out.set(id,e.after):out.delete(id);return [...out.values()].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);}
  dab(patch:PlacementPatch,field:Sampler,center:Vec3,radius:number,settings:BrushSettings,scatter:Scatter){

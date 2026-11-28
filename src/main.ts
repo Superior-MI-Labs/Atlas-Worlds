@@ -39,7 +39,7 @@ function resetRegionControls(){
  setCoords("regionMin",lo);setCoords("regionMax",hi);setCoords("regionOrigin",lo);regionBox();
 }
 let world=new TerrainWorld(),view:Viewport;
-let dynamic=false;
+let dynamic=false,selecting=false,selectedInstance:string|null=null,movePointer:number|null=null;
 const dynamicMode=byId<HTMLSelectElement>("dynamicMode");
 let grabStart:{point:Vec3;x:number;y:number}|null=null;
 let mode:BrushMode="raise",pointer:number|null=null,pan:{id:number;x:number;y:number;orbit:boolean}|null=null,hover:Vec3|null=null;
@@ -67,7 +67,7 @@ function applyPreset(p:BrushPreset){
 function downloadJson(value:unknown,filename:string){const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function assetLabels(){byId("materialAName").textContent=provider.name(materialSelection[0]);byId("materialBName").textContent=provider.name(materialSelection[1]);byId("spriteName").textContent=provider.name(spriteSelection??"diagnostic-marker/1");}
 function updateInspector(){
- const kind=dynamic?"Dynamic Brush":mode==="paint"?"Paint Brush":mode==="scatter"?"Placement Brush":"Terrain Brush";byId("toolHeading").textContent=kind;
+ const kind=selecting?"Select & Move":dynamic?"Dynamic Brush":mode==="paint"?"Paint Brush":mode==="scatter"?"Placement Brush":"Terrain Brush";byId("toolHeading").textContent=kind;
  byId("terrainProfile").hidden=kind!=="Terrain Brush";const r=radius(),power=Number(strength.value)/100,soft=Number(falloff.value)/100,sign=["lower","carve","deflate","trim"].includes(mode)?1:-1;
  const width=100*r/(Number(radiusInput.max)||8);let d="M0 55";for(let x=0;x<=240;x+=2){const n=Math.abs(x-120)/width,y=55+(n<1?sign*32*power*(1-n*n)*(1-soft*n):0);d+=" L"+x+" "+y.toFixed(2);}d+=" L240 100 L0 100 Z";byId("profilePath").setAttribute("d",d);byId("profileSize").textContent=(r*2).toFixed(1)+" m diameter";
 }
@@ -81,12 +81,12 @@ function sync(){
  const locked=world.active||loading;
  for(const el of [worldX,worldY,worldZ,worldSpacing,button("newWorld"),viewMode,boundsToggle,button("left"),button("right"),button("tiltUp"),button("tiltDown"),button("topView"),button("home")])el.disabled=locked;
  button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
- button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked||!dynamic||["grab","mask","unmask","paint"].includes(mode);dynamicMode.disabled=locked||!dynamic;button("dynamicBrush").disabled=locked;button("dynamicBrush").setAttribute("aria-pressed",String(dynamic));button("clearMask").disabled=locked||!d.masked;for(const el of [button("catalogToggle"),button("clearMaterialA"),button("clearMaterialB"),button("clearSprite")])el.disabled=locked;for(const el of byId("catalogResults").querySelectorAll<HTMLButtonElement>("button"))el.disabled=locked;scatterOp.disabled=locked;density.disabled=locked;spacing.disabled=locked;brushName.disabled=locked;button("saveBrush").disabled=locked;button("openBrush").disabled=locked;
+ button("selectTool").disabled=locked;button("selectTool").setAttribute("aria-pressed",String(selecting));button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked||!dynamic||["grab","mask","unmask","paint"].includes(mode);dynamicMode.disabled=locked||!dynamic;button("dynamicBrush").disabled=locked;button("dynamicBrush").setAttribute("aria-pressed",String(dynamic));button("clearMask").disabled=locked||!d.masked;for(const el of [button("catalogToggle"),button("clearMaterialA"),button("clearMaterialB"),button("clearSprite")])el.disabled=locked;for(const el of byId("catalogResults").querySelectorAll<HTMLButtonElement>("button"))el.disabled=locked;scatterOp.disabled=locked;density.disabled=locked;spacing.disabled=locked;brushName.disabled=locked;button("saveBrush").disabled=locked;button("openBrush").disabled=locked;
  for(const e of byId("regionTools").querySelectorAll<HTMLInputElement|HTMLButtonElement|HTMLSelectElement>("input,button,select"))e.disabled=locked;
  button("insertRegion").disabled=locked||!region;button("clearRegion").disabled=locked||!region;
- for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(!dynamic&&b.dataset.mode===mode));}
+ for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(!selecting&&!dynamic&&b.dataset.mode===mode));}
 }
-function render(){updateInspector();view.brush(hover,radius(),mode);view.draw();sync();}
+function render(){updateInspector();view.brush(hover,selecting?world.spacing*.5:radius(),mode);view.draw();sync();}
 function dab(p:Vec3|null){if(!p){world.breakStroke();return;}remesh(world.dab(p));status.textContent="Preview · release to keep your stroke";}
 function finish(commit:boolean){
  if(!world.active)return;
@@ -96,7 +96,7 @@ function finish(commit:boolean){
 function replay(back:boolean){if(world.active||loading)return;remesh(world.replay(back));hover=null;status.textContent=back?"Undid stroke":"Redid stroke";render();}
 function navigate(fn:()=>void){if(world.active||pan||loading)return;fn();hover=null;render();}
 function replaceWorld(next:TerrainWorld){
- world=next;hover=null;pan=null;pointer=null;grabStart=null;view.setDomain(world.domain);resetRegionControls();
+ world=next;selectedInstance=null;movePointer=null;hover=null;pan=null;pointer=null;grabStart=null;view.setDomain(world.domain);resetRegionControls();
  [worldX.value,worldY.value,worldZ.value]=world.domain.dimensions_m.map(String);worldSpacing.value=String(world.spacing);
  byId("dimensions").textContent=world.domain.dimensions_m.map(v=>v.toFixed(2).replace(/\.?0+$/,"")).join(" × ")+" m (X/Y/Z)";
  elevation.min=String(Math.min(-16,world.domain.min[2]*world.spacing));elevation.max=String(Math.max(48,world.domain.max[2]*world.spacing));
@@ -176,15 +176,18 @@ function bind(){
  button("tiltUp").onclick=()=>navigate(()=>view.tilt(Math.PI/12));button("tiltDown").onclick=()=>navigate(()=>view.tilt(-Math.PI/12));button("topView").onclick=()=>navigate(()=>view.top());
  viewMode.onchange=()=>navigate(()=>view.setMode(viewMode.value as ViewMode));boundsToggle.onchange=()=>navigate(()=>view.showBounds(boundsToggle.checked));
  button("clearMask").onclick=()=>{if(world.active||loading)return;remesh(world.clearProtection());status.textContent="Protection cleared";render();};
- button("dynamicBrush").onclick=()=>{if(world.active||loading)return;dynamic=true;mode=dynamicMode.value as BrushMode;byId<HTMLDetailsElement>("paintPanel").open=true;status.textContent="Dynamic Brush · configure operations and paint";render();};
+ button("selectTool").onclick=()=>{if(world.active||loading)return;selecting=true;selectedInstance=null;dynamic=false;status.textContent="Select an object, then drag to move";render();};
+ button("dynamicBrush").onclick=()=>{if(world.active||loading)return;selecting=false;dynamic=true;mode=dynamicMode.value as BrushMode;byId<HTMLDetailsElement>("paintPanel").open=true;status.textContent="Dynamic Brush · configure operations and paint";render();};
  dynamicMode.onchange=()=>{if(!dynamic||world.active||loading)return;mode=dynamicMode.value as BrushMode;render();};
- for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;dynamic=false;mode=b.dataset.mode as BrushMode;if(mode==="paint")byId<HTMLDetailsElement>("paintPanel").open=true;if(mode==="scatter")byId<HTMLDetailsElement>("placementPanel").open=true;status.textContent={raise:"Gently raise terrain",lower:"Gently lower terrain",add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts",paint:"Paint diagnostic material weights",scatter:"Place or remove diagnostic markers",grab:"Drag terrain from a fixed anchor",mask:"Paint protected terrain",unmask:"Remove protection",inflate:"Expand local terrain surfaces",deflate:"Contract local terrain surfaces",trim:"Trim above the starting height",pinch:"Narrow terrain features",roughen:"Add terrain variation"}[mode]+" · paint directly on the landscape";render();};
+ for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;selecting=false;dynamic=false;mode=b.dataset.mode as BrushMode;if(mode==="paint")byId<HTMLDetailsElement>("paintPanel").open=true;if(mode==="scatter")byId<HTMLDetailsElement>("placementPanel").open=true;status.textContent={raise:"Gently raise terrain",lower:"Gently lower terrain",add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts",paint:"Paint diagnostic material weights",scatter:"Place or remove diagnostic markers",grab:"Drag terrain from a fixed anchor",mask:"Paint protected terrain",unmask:"Remove protection",inflate:"Expand local terrain surfaces",deflate:"Contract local terrain surfaces",trim:"Trim above the starting height",pinch:"Narrow terrain features",roughen:"Add terrain variation"}[mode]+" · paint directly on the landscape";render();};
  for(const input of [radiusInput,strength,falloff,patternAmount,patternScale,patternSeed,elevationMode,elevation,elevationFeather,maxInclination,paintMode,balance,transition,couple,scatterOp,density,spacing])input.oninput=()=>{brushLabels();render();};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.onpointerdown=e=>{
   if(pointer!==null||pan||loading)return;canvas.focus({preventScroll:true});
   if(e.button===1||e.button===2){e.preventDefault();pan={id:e.pointerId,x:e.clientX,y:e.clientY,orbit:e.button===2&&!e.shiftKey};canvas.setPointerCapture(e.pointerId);return;}
-  if(e.button!==0)return;hover=view.pick(e.clientX,e.clientY);if(!hover)return;
+  if(e.button!==0)return;
+  if(selecting){selectedInstance=view.pickInstance(e.clientX,e.clientY);if(selectedInstance){movePointer=e.pointerId;canvas.setPointerCapture(e.pointerId);status.textContent="Selected · drag to a nearby terrain surface";}else status.textContent="Select a placed object";render();return;}
+  hover=view.pick(e.clientX,e.clientY);if(!hover)return;
   try{world.begin(mode,radius(),settings(),paintSettings(),scatterSettings());}catch(e){status.textContent="Brush rejected: "+(e instanceof Error?e.message:String(e));render();return;}
   pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);if(mode==="grab")grabStart={point:hover,x:e.clientX,y:e.clientY};dab(hover);render();
  };
@@ -194,8 +197,8 @@ function bind(){
   if(pointer!==null&&pointer!==e.pointerId)return;
   hover=grabStart?view.dragPoint(grabStart.point,e.clientX-grabStart.x,e.clientY-grabStart.y):view.pick(e.clientX,e.clientY);if(world.active)dab(hover);render();
  };
- canvas.onpointerup=e=>{if(pointer===e.pointerId)finish(true);if(pan?.id===e.pointerId)pan=null;};
- canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(pointer===e.pointerId)finish(false);if(pan?.id===e.pointerId)pan=null;};
+ canvas.onpointerup=e=>{if(movePointer===e.pointerId){movePointer=null;const p=view.pick(e.clientX,e.clientY),item=world.placements(false).find(p=>p.id===selectedInstance);if(p&&item){try{selectedInstance=world.placeAt(p,item.definition,item.id)??item.id;remesh([]);status.textContent="Object moved";}catch(e){status.textContent=e instanceof Error?e.message:String(e);}}render();return;}if(pointer===e.pointerId)finish(true);if(pan?.id===e.pointerId)pan=null;};
+ canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(movePointer===e.pointerId)movePointer=null;if(pointer===e.pointerId)finish(false);if(pan?.id===e.pointerId)pan=null;};
  canvas.onpointerleave=()=>{if(!world.active&&!pan){hover=null;render();}};
  canvas.addEventListener("wheel",e=>{e.preventDefault();navigate(()=>view.zoom(e.deltaY));},{passive:false});
  window.addEventListener("keydown",e=>{
