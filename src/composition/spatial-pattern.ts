@@ -24,7 +24,8 @@ export function samplePattern(p:SpatialPattern,point:Vec3){
  return mix(mix(row(0,0),row(1,0),v),mix(row(0,1),row(1,1),v),w);
 }
 export function patternInfluence(p:SpatialPattern|undefined,point:Vec3){
- return !p||p.amount===0?1:mix(1,samplePattern(p,point),p.amount);
+ if(!p||p.amount===0)return 1;
+ const value=samplePattern(p,point);return p.amount===1?value:mix(1,value,p.amount);
 }
 // Full transition width in normalized field units; zero is a hard patch.
 export function transitionWeight(value:number,threshold:number,width:number){
