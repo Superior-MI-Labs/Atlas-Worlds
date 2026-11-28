@@ -23,3 +23,16 @@ input[type=range]{margin:5px 0 14px} @media(max-width:740px){.tools button{min-h
 #selectTool{width:100%;margin-bottom:5px}
 
 .stage{grid-template-rows:auto minmax(0,1fr) auto auto}#hotbar{display:flex;align-items:center;gap:4px;padding:5px;background:#172832}#hotbarSlots{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;flex:1;min-width:0}.hotbar-slot{display:flex;flex-direction:column;align-items:center;min-width:0;height:52px;padding:3px;overflow:hidden}.hotbar-slot small{font-size:10px;color:#a6c5be}.hotbar-slot span{font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}#bankLabel{font-size:10px;white-space:nowrap}#inventoryPanel{position:absolute;z-index:10;left:12px;top:12px;width:min(380px,90%);max-height:80%;overflow:auto;background:#182630;border:1px solid #58776d;padding:12px;border-radius:8px;box-shadow:0 6px 25px #0008}.inventory-header,.inventory-entry{display:flex;gap:6px;align-items:center}.inventory-header{justify-content:space-between}.inventory-entry{padding:5px 0;border-bottom:1px solid #34434c}.inventory-entry button:first-child{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.inventory-entry button{padding:5px;font-size:12px}@media(max-width:740px){#hotbarSlots{gap:1px}.hotbar-slot{height:35px}#bankLabel{display:none}}
+
+/* Contextual creation studio: tool rail and a single inspector. */
+main{grid-template-columns:62px minmax(0,1fr) 310px}
+main.catalog-open{grid-template-columns:252px 62px minmax(0,1fr) 310px}
+#toolRail{background:#14232d;border-right:1px solid #34434c;display:flex;flex-direction:column;gap:6px;padding:7px 4px;min-height:0}
+#toolRail button{width:100%;padding:6px 2px;margin:0;font-size:10px;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:49px}
+#toolRail button span{font-size:21px;line-height:1.1;color:#a4e4d2}
+#inspector{padding:12px 15px;min-width:0}#inspector h1{margin:9px 0 14px}#inspector details{margin:10px 0;padding:9px;border:1px solid #34434c;border-radius:7px}#inspector details[open]>summary{margin-bottom:10px}#inspector h2{margin:12px 0 7px}.tools{margin:8px 0;gap:5px}.tools button{min-height:35px;padding:7px 4px}.tools svg{display:none}
+#terrainProfile{margin:10px 0}#paintPreview{width:100%;height:auto;aspect-ratio:2/1;border-radius:6px;margin:8px 0;cursor:default}
+.preview-note{font-size:10px;color:#a7b8bf;display:block;margin:5px 0 10px}
+.mix-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto auto;gap:5px;align-items:center;border-bottom:1px solid #34434c;padding:6px 0}.mix-row span{font-size:12px;overflow-wrap:anywhere}.mix-row output{font-size:11px}.mix-row button{padding:3px 6px}.mix-row input{grid-column:1/-1;margin:3px 0}.material-swatch{width:36px;height:36px;border-radius:4px;cursor:default}
+#chooseMaterials,#resetMix,#chooseSprites{padding:5px 7px;font-size:11px}
+@media(max-width:740px){main,main.catalog-open{grid-template-columns:1fr;grid-template-rows:48px minmax(0,1fr) 38%}#toolRail{flex-direction:row;overflow-x:auto;padding:3px 5px;gap:4px}#toolRail button{flex:1;min-height:38px;flex-direction:row;justify-content:center;font-size:10px}#toolRail button span{font-size:16px}#inspector{padding:8px}#catalog{z-index:20;top:110px}}

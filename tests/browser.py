@@ -40,7 +40,7 @@ with sync_playwright() as p:
     page.locator("#elevation").fill("-16");page.mouse.click(x,y);assert stats.get_attribute("data-undo")=="6"
     page.locator("#undo").click();assert stats.get_attribute("data-undo")=="5"
     page.locator("#elevationMode").select_option("all")
-    page.locator("#paintPanel").evaluate("(e)=>e.open=true")
+    page.locator('[data-mode="paint"]').click();page.locator("#paintPanel").evaluate("(e)=>e.open=true")
     page.locator("#paintMode").select_option("pattern");page.locator("#patternAmount").fill("0")
     page.locator('[data-mode="paint"]').click();geometry=stats.get_attribute("data-edited")
     page.mouse.move(x,y);page.mouse.down();assert int(stats.get_attribute("data-paint-preview"))>0
@@ -52,10 +52,10 @@ with sync_playwright() as p:
     saved=json.loads(Path(d.value.path()).read_text());assert len(saved["samples"])>0 and len(saved["materials"])>0
     fresh=browser.new_page(viewport={"width":1280,"height":850});fresh.on("pageerror",lambda e:errors.append(str(e)))
     fresh.goto("http://127.0.0.1:4173/");fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Ready')")
-    page.locator("summary",has_text="Dynamic Brush presets").click();page.locator("#brushName").fill("Test patterned paint")
+    page.locator("summary",has_text="Brush library").click();page.locator("#brushName").fill("Test patterned paint")
     with page.expect_download() as bd:page.locator("#saveBrush").click()
     recipe=json.loads(Path(bd.value.path()).read_text());assert recipe["mode"]=="paint" and recipe["paint"]["mode"]=="pattern"
-    fresh.locator("summary",has_text="Dynamic Brush presets").click()
+    fresh.locator("summary",has_text="Brush library").click()
     fresh.locator("#brushFile").set_input_files({"name":"brush.json","mimeType":"application/json","buffer":json.dumps(recipe).encode()})
     fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Brush opened')")
     assert fresh.locator("#stats").get_attribute("data-painted")=="0" and fresh.locator("#stats").get_attribute("data-undo")=="0"
@@ -74,7 +74,7 @@ with sync_playwright() as p:
     fresh.locator("#openFile").set_input_files({"name":"invalid.json","mimeType":"application/json","buffer":b'{"schema":"wrong"}'})
     fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Could not open terrain')")
     assert int(fresh.locator("#stats").get_attribute("data-edited"))==len(saved["samples"])
-    fresh.locator("#placementPanel").evaluate("(e)=>e.open=true")
+    fresh.locator('[data-mode="scatter"]').click();fresh.locator("#placementPanel").evaluate("(e)=>e.open=true")
     fresh.locator("#scatterDensity").fill("100");fresh.locator("#scatterSpacing").fill("1")
     fresh.locator("#strength").fill("100");fresh.locator("#falloff").fill("0")
     fresh.locator('[data-mode="scatter"]').click()
@@ -106,7 +106,7 @@ with sync_playwright() as p:
         page.locator("#viewMode").select_option(mode);assert canvas.get_attribute("data-view-mode")==mode
         assert stats.get_attribute("data-triangles")==triangles
     page.locator("#home").click()
-    page.locator("summary",has_text="New locked workspace").click()
+    page.locator("#workspacePanel").evaluate("(e)=>e.open=true");page.locator("summary",has_text="New locked workspace").click()
     page.locator("#worldX").fill("32");page.locator("#worldY").fill("32");page.locator("#worldZ").fill("16");page.locator("#worldSpacing").fill("2")
     page.once("dialog",lambda d:d.accept());page.locator("#newWorld").click()
     assert "32 × 32 × 16" in page.locator("#dimensions").text_content()
@@ -114,7 +114,7 @@ with sync_playwright() as p:
     page.locator("#showBounds").check()
     with page.expect_download() as d:page.locator("#save").click()
     workspace=json.loads(Path(d.value.path()).read_text());assert workspace["dimensions_m"]==[32,32,16] and workspace["spacing"]==2 and workspace["axes"]=="xyz-z-up"
-    page.locator('[data-mode="mask"]').click();page.locator("#strength").fill("100");page.locator("#falloff").fill("0")
+    page.locator("#terrainTool").click();page.locator('[data-mode="mask"]').click();page.locator("#strength").fill("100");page.locator("#falloff").fill("0")
     page.mouse.click(x,y);assert int(stats.get_attribute("data-masked"))>0
     page.locator("#viewMode").select_option("mask");page.locator("#clearMask").click();assert stats.get_attribute("data-masked")=="0"
     page.locator("#undo").click();assert int(stats.get_attribute("data-masked"))>0
@@ -126,7 +126,7 @@ with sync_playwright() as p:
     page.screenshot(path="/tmp/atlas-worlds-foundation.png")
     page.set_viewport_size({"width":390,"height":844})
     page.wait_for_function("document.querySelector('#view').clientWidth>300")
-    assert page.locator('[data-mode="add"]').is_visible()
+    page.locator("#terrainTool").click();assert page.locator('[data-mode="add"]').is_visible()
     assert not errors,errors
     browser.close()
 print("Independent volumetric workspace: pointer sculpt, cancel, undo/redo, carve, rotate and responsive layout passed")

@@ -56,7 +56,7 @@ with sync_playwright() as p:
     select(page,"Fixture grass","Use as A")
     select(page,"Fixture fern","Use for scatter")
     page.locator("#catalogToggle").click()
-    page.locator("#paintPanel").evaluate("(e)=>e.open=true")
+    page.locator('[data-mode="paint"]').click();page.locator("#paintPanel").evaluate("(e)=>e.open=true")
     page.locator("#paintBalance").fill("0")
     page.locator('[data-mode="paint"]').click()
     stroke(page)
@@ -66,18 +66,18 @@ with sync_playwright() as p:
     page.locator("#viewMode").select_option("textured")
     textured=page.locator("#view").screenshot()
     assert shaded!=textured,"The texture shader must change the rendered terrain"
-    page.locator("summary",has_text="Dynamic Brush presets").click()
+    page.locator("summary",has_text="Brush library").click()
     recipe=download(page,"#saveBrush")
     assert recipe["schema"]=="atlas-worlds-brush/4"
     assert recipe["paint"]["selection"][0]["ref"]["archive_sha256"]==digest
-    page.locator("#placementPanel").evaluate("(e)=>e.open=true")
+    page.locator('[data-mode="scatter"]').click();page.locator("#placementPanel").evaluate("(e)=>e.open=true")
     page.locator("#scatterDensity").fill("100");page.locator("#scatterSpacing").fill("1")
     page.locator('[data-mode="scatter"]').click();stroke(page)
     page.wait_for_function("Number(document.querySelector('#view').dataset.sprites)>0")
     scene=download(page,"#save")
     assert scene["schema"]=="atlas-worlds-scene/3"
     assert scene["placements"] and scene["materials"]
-    page.locator("summary",has_text="Reusable terrain regions").click()
+    page.locator("#workspacePanel").evaluate("(e)=>e.open=true");page.locator("summary",has_text="Reusable terrain regions").click()
     region=download(page,"#saveRegion")
     assert region["schema"]=="atlas-worlds-region/1" and region["bindings"][2]["ref"]["archive_sha256"]==digest
     fresh,more=setup(browser)
@@ -85,11 +85,11 @@ with sync_playwright() as p:
     fresh.wait_for_function("document.querySelector('#status').textContent==='Terrain opened'")
     assert download(fresh,"#save")==scene
     fresh.wait_for_function("Number(document.querySelector('#view').dataset.sprites)>0")
-    fresh.locator("summary",has_text="Dynamic Brush presets").click()
+    fresh.locator("summary",has_text="Brush library").click()
     fresh.locator("#brushFile").set_input_files({"name":"brush.json","mimeType":"application/json","buffer":json.dumps(recipe).encode()})
     fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Brush opened')")
     assert download(fresh,"#saveBrush")==recipe
-    fresh.locator("summary",has_text="Reusable terrain regions").click()
+    fresh.locator("#workspacePanel").evaluate("(e)=>e.open=true");fresh.locator("summary",has_text="Reusable terrain regions").click()
     fresh.locator("#regionFile").set_input_files({"name":"region.json","mimeType":"application/json","buffer":json.dumps(region).encode()})
     fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Region opened')")
     fresh.locator("#regionOriginX").fill("5");fresh.locator("#regionOriginY").fill("0")
@@ -110,7 +110,7 @@ with sync_playwright() as p:
     creator.locator("#redo").click();assert creator.locator("#stats").get_attribute("data-placed")=="1"
     creator.reload();creator.wait_for_function("document.querySelector('#status').textContent.startsWith('Ready')")
     assert "Fixture fern" in creator.locator("#hotbarSlots button").first.text_content()
-    creator.locator("summary",has_text="Dynamic Brush presets").click();creator.locator("#brushName").fill("Soft landscape");creator.locator("#saveInventoryBrush").click()
+    creator.locator("summary",has_text="Brush library").click();creator.locator("#brushName").fill("Soft landscape");creator.locator("#saveInventoryBrush").click()
     creator.wait_for_function("document.querySelector('#status').textContent==='Brush saved to inventory'")
     creator.locator("#inventoryToggle").click();assert creator.locator("#inventoryList .inventory-entry").filter(has_text="Soft landscape").count()==1
     assert not creator_errors,creator_errors

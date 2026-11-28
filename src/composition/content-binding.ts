@@ -29,7 +29,7 @@ export function validatePalette(p:unknown):readonly MaterialBinding[]{
  assert(Array.isArray(p)&&p.length>=2&&p.length<=MAX_MATERIALS&&p[0]==="diagnostic:a"&&p[1]==="diagnostic:b","Invalid material palette");
  const values=p.map(copyMaterial);assert(values.slice(2).every(v=>typeof v!=="string")&&new Set(values.map(bindingKey)).size===values.length,"Duplicate or invalid palette binding");return Object.freeze(values);
 }
-export function extendPalette(p:readonly MaterialBinding[],selection:readonly [MaterialBinding,MaterialBinding]){
- const next=[...p],indices=selection.map(b=>{const value=copyMaterial(b);let slot=next.findIndex(v=>bindingKey(v)===bindingKey(value));if(slot<0){assert(next.length<MAX_MATERIALS,"Material palette is full (six Atlas surfaces per workspace)");slot=next.length;next.push(value);}return slot;}) as [number,number];
+export function extendPalette(p:readonly MaterialBinding[],selection:readonly MaterialBinding[]){
+ const next=[...p],indices=selection.map(b=>{const value=copyMaterial(b);let slot=next.findIndex(v=>bindingKey(v)===bindingKey(value));if(slot<0){assert(next.length<MAX_MATERIALS,"Material palette is full (six Atlas surfaces per workspace)");slot=next.length;next.push(value);}return slot;});
  return {palette:Object.freeze(next),slots:indices};
 }

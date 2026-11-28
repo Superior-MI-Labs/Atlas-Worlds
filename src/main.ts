@@ -1,9 +1,9 @@
 import {Inventory,type Item,type Entry} from "./composition/inventory.ts";
 import {AtlasProvider,type CatalogCandidate} from "./atlas/provider.ts";
-import {type MaterialBinding,type SpriteBinding} from "./composition/content-binding.ts";
+import {bindingKey,MAX_MATERIALS,type MaterialBinding,type SpriteBinding} from "./composition/content-binding.ts";
 import {parseBrushPreset,type BrushPreset} from "./composition/brush-preset.ts";
 import type {Scatter} from "./composition/placements.ts";
-import type {Paint} from "./composition/material-weights.ts";
+import {paintTarget,TOTAL,type Paint} from "./composition/material-weights.ts";
 import {parseRegion,latticePoint,regionCount,rotatedCounts,type Region} from "./composition/region.ts";
 import {TerrainWorld} from "./composition/world.ts";
 import {type Vec3,type BrushMode} from "./terrain/field.ts";
@@ -18,8 +18,9 @@ const patternAmount=byId<HTMLInputElement>("patternAmount"),patternScale=byId<HT
 const elevationMode=byId<HTMLSelectElement>("elevationMode"),elevation=byId<HTMLInputElement>("elevation"),elevationFeather=byId<HTMLInputElement>("elevationFeather"),maxInclination=byId<HTMLInputElement>("maxInclination");
 const paintMode=byId<HTMLSelectElement>("paintMode"),balance=byId<HTMLInputElement>("paintBalance"),transition=byId<HTMLInputElement>("paintTransition"),couple=byId<HTMLInputElement>("paintAlong");
 const provider=new AtlasProvider();
-let materialSelection:[MaterialBinding,MaterialBinding]=["diagnostic:a","diagnostic:b"],spriteSelection:SpriteBinding|undefined;
-const paintSettings=():Paint|undefined=>mode==="paint"||dynamic&&couple.checked&&!["grab","mask","unmask"].includes(mode)?{mode:paintMode.value as Paint["mode"],balance:Number(balance.value)/100,transition:Number(transition.value)/100,...(paintMode.value!=="erase"&&materialSelection.some(b=>typeof b!=="string")?{selection:[...materialSelection] as [MaterialBinding,MaterialBinding]}:{})}:undefined;
+let materialSelection:MaterialBinding[]=["diagnostic:a","diagnostic:b"],mixProportions:number[]|undefined,spriteSelection:SpriteBinding|undefined;
+const paintConfig=():Paint=>({mode:paintMode.value as Paint["mode"],balance:Number(balance.value)/100,transition:Number(transition.value)/100,...(paintMode.value!=="erase"&&(mixProportions||materialSelection.some(b=>typeof b!=="string"))?{selection:[...materialSelection],...(mixProportions?{proportions:[...mixProportions]}:{})}:{})});
+const paintSettings=():Paint|undefined=>mode==="paint"||dynamic&&couple.checked&&!["grab","mask","unmask"].includes(mode)?paintConfig():undefined;
 const brushName=byId<HTMLInputElement>("brushName"),brushFile=byId<HTMLInputElement>("brushFile");
 const scatterOp=byId<HTMLSelectElement>("scatterOp"),density=byId<HTMLInputElement>("scatterDensity"),spacing=byId<HTMLInputElement>("scatterSpacing");
 const scatterSettings=():Scatter|undefined=>mode==="scatter"?{operation:scatterOp.value as Scatter["operation"],density:Number(density.value)/100,spacing_m:Number(spacing.value),...(scatterOp.value==="place"&&spriteSelection?{asset:spriteSelection}:{})}:undefined;
@@ -50,7 +51,7 @@ const dirty=()=>!!(world.diagnostics.edited||world.diagnostics.painted||world.di
 const radius=()=>Number(radiusInput.value);
 const settings=()=>({strength:Number(strength.value)/100,falloff:Number(falloff.value)/100,pattern:{kind:"value-noise/1" as const,seed:Number(patternSeed.value),scale_m:Number(patternScale.value),amount:Number(patternAmount.value)/100},context:{elevation_m:elevationMode.value==="all"?undefined:{...(elevationMode.value==="above"?{min:Number(elevation.value)}:{max:Number(elevation.value)}),feather:Number(elevationFeather.value)},inclination_deg:Number(maxInclination.value)===180?undefined:{max:Number(maxInclination.value),feather:0}}});
 function currentPreset(){
- const paint=paintSettings(),scatter=scatterSettings();return parseBrushPreset({schema:paint?.selection||scatter?.asset?"atlas-worlds-brush/4":"atlas-worlds-brush/3",tool:dynamic?"dynamic":"builder",name:brushName.value.trim(),mode,radius_m:radius(),settings:settings(),...(paint?{paint,palette:paint.selection?"atlas/1":"diagnostic/1"}:{}),...(scatter?{scatter}:{})},world.spacing);
+ const paint=paintSettings(),scatter=scatterSettings();return parseBrushPreset({schema:paint?.proportions?"atlas-worlds-brush/5":paint?.selection||scatter?.asset?"atlas-worlds-brush/4":"atlas-worlds-brush/3",tool:dynamic?"dynamic":"builder",name:brushName.value.trim(),mode,radius_m:radius(),settings:settings(),...(paint?{paint,palette:paint.selection?"atlas/1":"diagnostic/1"}:{}),...(scatter?{scatter}:{})},world.spacing);
 }
 function applyPreset(p:BrushPreset){
  const c=p.settings.context,e=c?.elevation_m,i=c?.inclination_deg;
@@ -63,14 +64,54 @@ function applyPreset(p:BrushPreset){
   [paintMode,p.paint?.mode??"mix"],[balance,(p.paint?.balance??.5)*100],[transition,(p.paint?.transition??.3)*100],[scatterOp,p.scatter?.operation??"place"],[density,(p.scatter?.density??.65)*100],[spacing,p.scatter?.spacing_m??2]];
  for(const [el,v] of rows){const probe=el.cloneNode(true) as HTMLInputElement|HTMLSelectElement;probe.value=String(v);if(typeof v==="number"?Math.abs(Number(probe.value)-v)>1e-8:probe.value!==v)throw Error("Unsupported editor value: "+el.id);}
  for(const [el,v] of rows)el.value=String(v);
- materialSelection=p.paint?.selection?[...p.paint.selection]:["diagnostic:a","diagnostic:b"];spriteSelection=p.scatter?.asset;assetLabels();
+ materialSelection=p.paint?.selection?[...p.paint.selection]:["diagnostic:a","diagnostic:b"];mixProportions=p.paint?.proportions?[...p.paint.proportions]:undefined;spriteSelection=p.scatter?.asset;assetLabels();
  selecting=false;singlePlacement=false;mode=p.mode;dynamic=p.tool==="dynamic"||p.tool===undefined&&!!p.paint&&mode!=="paint";dynamicMode.value=[...dynamicMode.options].some(o=>o.value===mode)?mode:"add";couple.checked=!!p.paint&&mode!=="paint";brushName.value=p.name;brushLabels();render();
 }
 function downloadJson(value:unknown,filename:string){const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function assetLabels(){byId("materialAName").textContent=provider.name(materialSelection[0]);byId("materialBName").textContent=provider.name(materialSelection[1]);byId("spriteName").textContent=provider.name(spriteSelection??"diagnostic-marker/1");}
+function previewSwatch(binding:MaterialBinding){
+ const node=document.createElement("canvas");node.width=48;node.height=48;const ctx=node.getContext("2d")!,img=provider.lookup(binding);
+ if(img)ctx.drawImage(img.canvas,0,0,48,48);else{ctx.fillStyle=binding==="diagnostic:b"?"#607da9":"#b08a52";ctx.fillRect(0,0,48,48);}node.className="material-swatch";return node;
+}
+const normalize=(values:number[])=>{const sum=values.reduce((a,b)=>a+b,0);return sum>0?values.map(v=>v/sum):values.map(()=>1/values.length);};
+function addContributor(binding:MaterialBinding){
+ if(materialSelection.some(b=>bindingKey(b)===bindingKey(binding))&&mixProportions)return;
+ if(!mixProportions&&materialSelection.every(b=>typeof b==="string")){materialSelection=[binding];mixProportions=[1];}
+ else{
+  const previous=mixProportions??[1-Number(balance.value)/100,Number(balance.value)/100];
+  const existing=materialSelection.findIndex(b=>bindingKey(b)===bindingKey(binding));
+  if(existing>=0){mixProportions=previous;return;}
+  if(materialSelection.length>=MAX_MATERIALS)throw Error("Brush contributor limit reached");
+  materialSelection.push(binding);mixProportions=[...previous.map(v=>v*.75),.25];
+ }
+}
+function assetLabels(){
+ byId("materialAName").textContent=provider.name(materialSelection[0]??"diagnostic:a");byId("materialBName").textContent=provider.name(materialSelection[1]??"diagnostic:b");byId("spriteName").textContent=provider.name(spriteSelection??"diagnostic-marker/1");
+ byId("pairControls").hidden=!!mixProportions;byId("mixRows").hidden=!mixProportions;
+ const rows=byId("mixRows");rows.replaceChildren();
+ if(mixProportions)materialSelection.forEach((binding,i)=>{
+  const row=document.createElement("div");row.className="mix-row";const name=document.createElement("span");name.textContent=provider.name(binding);const value=document.createElement("output");value.textContent=(mixProportions![i]*100).toFixed(1)+"%";
+  const range=document.createElement("input");range.type="range";range.min="0";range.max="100";range.step=".1";range.value=String(mixProportions![i]*100);range.setAttribute("aria-label","Proportion "+name.textContent);
+  range.oninput=()=>{if(loading||world.active||!mixProportions)return;const next=Number(range.value)/100;if(mixProportions.length===1){range.value="100";return;}const rest=mixProportions.map((v,j)=>j===i?0:v),sum=rest.reduce((a,b)=>a+b,0);mixProportions=rest.map((v,j)=>j===i?next:(1-next)*(sum?v/sum:1/(rest.length-1)));for(const [j,r] of Array.from(rows.querySelectorAll<HTMLInputElement>("input")).entries())if(j!==i)r.value=String(mixProportions[j]*100);for(const [j,o] of Array.from(rows.querySelectorAll("output")).entries())o.textContent=(mixProportions[j]*100).toFixed(1)+"%";render();};
+  const remove=document.createElement("button");remove.textContent="×";remove.title="Remove contributor";remove.disabled=materialSelection.length===1;remove.onclick=()=>{if(loading||world.active||!mixProportions||materialSelection.length===1)return;materialSelection.splice(i,1);mixProportions.splice(i,1);mixProportions=normalize(mixProportions);assetLabels();render();};
+  row.append(previewSwatch(binding),name,value,remove,range);rows.append(row);
+ });
+ previewKey="";
+}
+let previewKey="";
+function paintPreview(){
+ const p=paintConfig(),s=settings(),signature=JSON.stringify([p,s.pattern]);if(signature===previewKey)return;previewKey=signature;
+ const el=byId<HTMLCanvasElement>("paintPreview"),ctx=el.getContext("2d")!,palette=materialSelection.map(binding=>{const sw=previewSwatch(binding),g=sw.getContext("2d")!,pixels=g.getImageData(0,0,48,48).data;let rgb=[0,0,0];for(let i=0;i<pixels.length;i+=4)for(let c=0;c<3;c++)rgb[c]+=pixels[i+c];return rgb.map(v=>v/(48*48));});
+ const slots=materialSelection.map((_,i)=>i),size=2;for(let y=0;y<el.height;y+=size)for(let x=0;x<el.width;x+=size){const w=paintTarget(p,s,[x/el.width*12,y/el.height*6,0],slots),rgb=[0,1,2].map(c=>Math.round(w.reduce((sum,v,i)=>sum+v*(palette[i]?.[c]??0)/TOTAL,0)));ctx.fillStyle=p.mode==="erase"?"#374a43":"rgb("+rgb.join(",")+")";ctx.fillRect(x,y,size,size);}
+}
+
 function updateInspector(){
  const kind=selecting?"Select & Move":singlePlacement?"Single Placement":dynamic?"Dynamic Brush":mode==="paint"?"Paint Brush":mode==="scatter"?"Placement Brush":"Terrain Brush";byId("toolHeading").textContent=kind;
- byId("terrainProfile").hidden=kind!=="Terrain Brush";const r=radius(),power=Number(strength.value)/100,soft=Number(falloff.value)/100,sign=["lower","carve","deflate","trim"].includes(mode)?1:-1;
+ const terrain=kind==="Terrain Brush",painting=kind==="Paint Brush"||dynamic&&(mode==="paint"||couple.checked),placing=mode==="scatter"&&!selecting;
+ byId("terrainTools").hidden=!terrain;byId("sharedSettings").hidden=selecting||singlePlacement;byId("dynamicPanel").hidden=!dynamic;byId("paintPanel").hidden=!painting;byId("placementPanel").hidden=!placing;byId("selectionPanel").hidden=!selecting;byId("brushLibrary").hidden=selecting||singlePlacement;byId("coupleRow").hidden=!dynamic||mode==="paint";
+ byId("terrainTool").setAttribute("aria-pressed",String(terrain));byId("toolRail").dataset.active=kind;
+ if(painting){byId<HTMLDetailsElement>("paintPanel").open=true;paintPreview();}
+ if(placing)byId<HTMLDetailsElement>("placementPanel").open=true;
+ byId("terrainProfile").hidden=!terrain;const r=radius(),power=Number(strength.value)/100,soft=Number(falloff.value)/100,sign=["lower","carve","deflate","trim"].includes(mode)?1:-1;
  const width=100*r/(Number(radiusInput.max)||8);let d="M0 55";for(let x=0;x<=240;x+=2){const n=Math.abs(x-120)/width,y=55+(n<1?sign*32*power*(1-n*n)*(1-soft*n):0);d+=" L"+x+" "+y.toFixed(2);}d+=" L240 100 L0 100 Z";byId("profilePath").setAttribute("d",d);byId("profileSize").textContent=(r*2).toFixed(1)+" m diameter";
 }
 function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("strengthValue").textContent=strength.value+"%";byId("falloffValue").textContent=falloff.value+"%";byId("patternAmountValue").textContent=patternAmount.value+"%";byId("patternScaleValue").textContent=patternScale.value+" m";byId("patternSeedValue").textContent=patternSeed.value;byId("elevationValue").textContent=elevation.value+" m";byId("elevationFeatherValue").textContent=elevationFeather.value+" m";byId("maxInclinationValue").textContent=maxInclination.value==="180"?"Any":maxInclination.value+"°";byId("paintBalanceValue").textContent=balance.value+"%";byId("paintTransitionValue").textContent=transition.value+"%";byId("scatterDensityValue").textContent=density.value+"%";byId("scatterSpacingValue").textContent=spacing.value+" m";}
@@ -81,13 +122,14 @@ function sync(){
  stats.dataset.triangles=String(view.triangles);stats.dataset.axes="xyz-z-up";
  stats.textContent=`${view.triangles.toLocaleString()} triangles · ${view.meshCount} active mesh blocks · ${d.edited.toLocaleString()} edited samples · ${d.painted.toLocaleString()} painted samples · ${d.placed} placements · ${d.masked} masked samples`;
  for(const [k,v] of Object.entries(d))stats.dataset[k]=String(v);
- const locked=world.active||loading;
+ const locked=world.active||loading||movePointer!==null;
+ button("terrainTool").disabled=locked;button("chooseMaterials").disabled=locked;button("chooseSprites").disabled=locked;button("resetMix").disabled=locked;for(const el of byId("mixRows").querySelectorAll<HTMLInputElement|HTMLButtonElement>("input,button"))el.disabled=locked||(el.tagName==="BUTTON"&&materialSelection.length===1);
  for(const el of [worldX,worldY,worldZ,worldSpacing,button("newWorld"),viewMode,meshDetail,boundsToggle,button("left"),button("right"),button("tiltUp"),button("tiltDown"),button("topView"),button("home")])el.disabled=locked;
  button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
  button("selectTool").disabled=locked;button("selectTool").setAttribute("aria-pressed",String(selecting));button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked||!dynamic||["grab","mask","unmask","paint"].includes(mode);dynamicMode.disabled=locked||!dynamic;button("dynamicBrush").disabled=locked;button("dynamicBrush").setAttribute("aria-pressed",String(dynamic));button("clearMask").disabled=locked||!d.masked;for(const el of [button("catalogToggle"),button("clearMaterialA"),button("clearMaterialB"),button("clearSprite")])el.disabled=locked;for(const el of byId("catalogResults").querySelectorAll<HTMLButtonElement>("button"))el.disabled=locked;scatterOp.disabled=locked;density.disabled=locked;spacing.disabled=locked;brushName.disabled=locked;button("saveBrush").disabled=locked;button("openBrush").disabled=locked;
  for(const e of byId("regionTools").querySelectorAll<HTMLInputElement|HTMLButtonElement|HTMLSelectElement>("input,button,select"))e.disabled=locked;
  button("insertRegion").disabled=locked||!region;button("clearRegion").disabled=locked||!region;
- for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(!selecting&&!singlePlacement&&!dynamic&&b.dataset.mode===mode));}
+ for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(!selecting&&!dynamic&&b.dataset.mode===mode));}
 }
 function render(){updateInspector();view.brush(hover,selecting?world.spacing*.5:radius(),mode);view.draw();sync();}
 function dab(p:Vec3|null){if(!p){world.breakStroke();return;}remesh(world.dab(p));status.textContent="Preview · release to keep your stroke";}
@@ -142,7 +184,7 @@ async function saveDragged(value:NonNullable<typeof drag>,slot?:number){
 async function activateEntry(entry:Entry){
  if(loading||world.active)return;loading=true;sync();try{const item=entry.item;
  if(item.kind==="brush"){const p=parseBrushPreset(item.preset,world.spacing);await provider.ensure([...(p.paint?.selection??[]),...(p.scatter?.asset?[p.scatter.asset]:[])]);applyPreset(p);if(p.mode==="paint")byId<HTMLDetailsElement>("paintPanel").open=true;if(p.mode==="scatter")byId<HTMLDetailsElement>("placementPanel").open=true;}
- else{await provider.ensure([item.binding]);selecting=false;dynamic=false;singlePlacement=item.kind==="sprite";if(item.kind==="surface"){mode="paint";materialSelection=[item.binding,"diagnostic:b"];balance.value="0";paintMode.value="mix";byId<HTMLDetailsElement>("paintPanel").open=true;viewMode.value="textured";view.setMode("textured");}else{mode="scatter";spriteSelection=item.binding;byId<HTMLDetailsElement>("placementPanel").open=true;}assetLabels();brushLabels();}
+ else{await provider.ensure([item.binding]);selecting=false;dynamic=false;singlePlacement=item.kind==="sprite";if(item.kind==="surface"){mode="paint";materialSelection=[item.binding,"diagnostic:b"];mixProportions=undefined;balance.value="0";paintMode.value="mix";byId<HTMLDetailsElement>("paintPanel").open=true;viewMode.value="textured";view.setMode("textured");}else{mode="scatter";spriteSelection=item.binding;byId<HTMLDetailsElement>("placementPanel").open=true;}assetLabels();brushLabels();}
  status.textContent="Activated · "+entry.name;
  }catch(e){status.textContent="Could not activate: "+(e instanceof Error?e.message:String(e));}finally{loading=false;render();}
 }
@@ -160,13 +202,13 @@ async function updateCatalog(){
  try{const items=await provider.candidates(byId<HTMLInputElement>("catalogSearch").value,byId<HTMLSelectElement>("catalogFilter").value as "all"|"material"|"sprite");if(generation!==catalogGeneration)return;
   box.replaceChildren();message.textContent=items.length+" candidate assets · showing "+Math.min(60,items.length);
   for(const item of items.slice(0,60)){const row=document.createElement("div");row.className="catalog-item";row.draggable=true;row.ondragstart=e=>startDrag(e,{kind:"catalog",candidate:item});row.ondragend=()=>drag=null;const name=document.createElement("strong");name.textContent=item.name;const meta=document.createElement("small");meta.textContent=item.role==="material"?"Surface material candidate":"Static sprite candidate";const thumb=item.source.thumbnail;if(typeof thumb==="string"){try{const url=new URL(thumb,"https://superior-mi-labs.github.io/Superior-MI-Icon-Atlas/");if(url.origin==="https://superior-mi-labs.github.io"&&url.pathname.startsWith("/Superior-MI-Icon-Atlas/")){const image=document.createElement("img");image.src=url.href;image.alt="";image.loading="lazy";row.append(image);}}catch{/* unsupported preview */}}row.append(name,meta);
-   for(const [label,slot] of item.role==="material"?[["Use as A",0],["Use as B",1]] as const:[["Use for scatter",2]] as const){const b=document.createElement("button");b.textContent=label;b.onclick=()=>void selectCatalog(item,slot);row.append(b);}const save=document.createElement("button");save.textContent="Add to inventory";save.onclick=()=>void saveDragged({kind:"catalog",candidate:item});row.append(save);box.append(row);
+   for(const [label,slot] of item.role==="material"?[["Use as A",0],["Use as B",1],["Add to mix",3]] as const:[["Use for scatter",2]] as const){const b=document.createElement("button");b.textContent=label;b.onclick=()=>void selectCatalog(item,slot);row.append(b);}const save=document.createElement("button");save.textContent="Add to inventory";save.onclick=()=>void saveDragged({kind:"catalog",candidate:item});row.append(save);box.append(row);
   }sync();
  }catch(e){if(generation===catalogGeneration){box.replaceChildren();message.textContent="Atlas unavailable: "+(e instanceof Error?e.message:String(e));}}
 }
 async function selectCatalog(item:CatalogCandidate,slot:number){
  if(world.active||loading)return;loading=true;sync();const message=byId("catalogStatus");
- try{if(slot===2)spriteSelection=await provider.sprite(item.id);else materialSelection[slot]=await provider.material(item.id);
+ try{if(slot===2){spriteSelection=await provider.sprite(item.id);if(!dynamic){selecting=false;singlePlacement=false;mode="scatter";}}else{const b=await provider.material(item.id);if(slot===3)addContributor(b);else{if(mixProportions){materialSelection=[materialSelection[0]??"diagnostic:a",materialSelection[1]??"diagnostic:b"];mixProportions=undefined;}materialSelection[slot]=b;}if(!dynamic){selecting=false;singlePlacement=false;mode="paint";}}
   assetLabels();message.textContent="Verified exact Atlas archive · "+item.name;
   if(slot!==2){viewMode.value="textured";view.setMode("textured");}
   status.textContent="Atlas asset selected · configure and paint";
@@ -194,9 +236,13 @@ function bind(){
  button("catalogToggle").onclick=()=>{if(world.active||loading)return;const panel=byId("catalog");panel.hidden=!panel.hidden;document.querySelector("main")!.classList.toggle("catalog-open",!panel.hidden);if(!panel.hidden)void updateCatalog();};
  byId<HTMLInputElement>("catalogSearch").oninput=()=>void updateCatalog();
  byId<HTMLSelectElement>("catalogFilter").onchange=()=>void updateCatalog();
- button("clearMaterialA").onclick=()=>{materialSelection[0]="diagnostic:a";assetLabels();};
- button("clearMaterialB").onclick=()=>{materialSelection[1]="diagnostic:b";assetLabels();};
- button("clearSprite").onclick=()=>{spriteSelection=undefined;assetLabels();};
+ button("clearMaterialA").onclick=()=>{materialSelection[0]="diagnostic:a";assetLabels();render();};
+ button("clearMaterialB").onclick=()=>{materialSelection[1]="diagnostic:b";assetLabels();render();};
+ button("clearSprite").onclick=()=>{spriteSelection=undefined;assetLabels();render();};
+ button("resetMix").onclick=()=>{if(world.active||loading)return;materialSelection=["diagnostic:a","diagnostic:b"];mixProportions=undefined;assetLabels();render();};
+ const openCatalog=(kind:string)=>{byId<HTMLSelectElement>("catalogFilter").value=kind;const panel=byId("catalog");if(panel.hidden)button("catalogToggle").click();else void updateCatalog();};
+ button("chooseMaterials").onclick=()=>openCatalog("material");button("chooseSprites").onclick=()=>openCatalog("sprite");
+ button("terrainTool").onclick=()=>{if(world.active||loading)return;document.querySelector<HTMLButtonElement>('[data-mode="raise"]')!.click();};
  button("saveBrush").onclick=()=>{if(world.active||loading)return;try{downloadJson(currentPreset(),"atlas-worlds-brush.json");status.textContent="Brush saved";}catch(e){status.textContent="Could not save brush: "+(e instanceof Error?e.message:String(e));}};
  button("openBrush").onclick=()=>{if(!world.active&&!loading)brushFile.click();};
  brushFile.onchange=async()=>{
@@ -239,7 +285,7 @@ function bind(){
  button("selectTool").onclick=()=>{if(world.active||loading)return;selecting=true;singlePlacement=false;selectedInstance=null;dynamic=false;status.textContent="Select an object, then drag to move";render();};
  button("dynamicBrush").onclick=()=>{if(world.active||loading)return;selecting=false;singlePlacement=false;dynamic=true;mode=dynamicMode.value as BrushMode;byId<HTMLDetailsElement>("paintPanel").open=true;status.textContent="Dynamic Brush · configure operations and paint";render();};
  dynamicMode.onchange=()=>{if(!dynamic||world.active||loading)return;mode=dynamicMode.value as BrushMode;render();};
- for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;selecting=false;singlePlacement=false;dynamic=false;mode=b.dataset.mode as BrushMode;if(mode==="paint")byId<HTMLDetailsElement>("paintPanel").open=true;if(mode==="scatter")byId<HTMLDetailsElement>("placementPanel").open=true;status.textContent={raise:"Gently raise terrain",lower:"Gently lower terrain",add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts",paint:"Paint diagnostic material weights",scatter:"Place or remove diagnostic markers",grab:"Drag terrain from a fixed anchor",mask:"Paint protected terrain",unmask:"Remove protection",inflate:"Expand local terrain surfaces",deflate:"Contract local terrain surfaces",trim:"Trim above the starting height",pinch:"Narrow terrain features",roughen:"Add terrain variation"}[mode]+" · paint directly on the landscape";render();};
+ for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;selecting=false;singlePlacement=false;dynamic=false;mode=b.dataset.mode as BrushMode;if(mode==="paint")byId<HTMLDetailsElement>("paintPanel").open=true;if(mode==="scatter")byId<HTMLDetailsElement>("placementPanel").open=true;status.textContent={raise:"Gently raise terrain",lower:"Gently lower terrain",add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts",paint:"Paint and blend materials",scatter:"Place or remove assets",grab:"Drag terrain from a fixed anchor",mask:"Paint protected terrain",unmask:"Remove protection",inflate:"Expand local terrain surfaces",deflate:"Contract local terrain surfaces",trim:"Trim above the starting height",pinch:"Narrow terrain features",roughen:"Add terrain variation"}[mode]+" · paint directly on the landscape";render();};
  for(const input of [radiusInput,strength,falloff,patternAmount,patternScale,patternSeed,elevationMode,elevation,elevationFeather,maxInclination,paintMode,balance,transition,couple,scatterOp,density,spacing])input.oninput=()=>{brushLabels();render();};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.onpointerdown=e=>{
