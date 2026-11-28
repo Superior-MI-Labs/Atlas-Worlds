@@ -22,6 +22,7 @@ export class Viewport{
  #height=44;
  #bounds=new THREE.Box3Helper(new THREE.Box3(),0x81d0c0);
  #showBounds=false;
+ #regionBox=new THREE.Box3Helper(new THREE.Box3(),0xf3b65b);
  #viewMode:ViewMode="shaded";
  #meshes=new Map<string,THREE.Mesh<THREE.BufferGeometry,THREE.Material>>();
  #materials={shaded:new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}),flat:new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,flatShading:true}),solid:new THREE.MeshBasicMaterial({vertexColors:true}),wireframe:new THREE.MeshBasicMaterial({color:0x9fe5d6,wireframe:true})};
@@ -43,7 +44,7 @@ export class Viewport{
   this.#brush=new THREE.Mesh(new THREE.RingGeometry(.96,1,64),new THREE.MeshBasicMaterial({color:0x9af6d9,side:THREE.DoubleSide,depthTest:false,transparent:true,opacity:.95}));
   this.#brush.visible=false;this.#brush.renderOrder=100;this.#scene.add(this.#brush);
   this.#markers.count=0;this.#markers.frustumCulled=false;this.#scene.add(this.#markers);
-  this.#bounds.visible=false;this.#scene.add(this.#bounds);this.setDomain(DEFAULT_DOMAIN);
+  this.#bounds.visible=false;this.#scene.add(this.#bounds);this.#regionBox.visible=false;this.#scene.add(this.#regionBox);this.setDomain(DEFAULT_DOMAIN);
  }
  get triangles(){let n=0;for(const m of this.#meshes.values())n+=m.geometry.getAttribute("position").count/3;return n;}
  get meshCount(){return this.#meshes.size;}
@@ -101,6 +102,7 @@ export class Viewport{
  }
  #applyView(mesh:THREE.Mesh<THREE.BufferGeometry,THREE.Material>){mesh.material=this.#viewMode==="textured"?this.#atlasMaterial.material:this.#materials[this.#viewMode==="overlay"?"shaded":this.#viewMode==="mask"||this.#viewMode==="weights"?"solid":this.#viewMode];mesh.geometry.setAttribute("color",mesh.geometry.getAttribute(this.#viewMode==="mask"?"maskColor":this.#viewMode==="weights"?"weightColor":this.#viewMode==="textured"?"atlasBaseColor":"surfaceColor"));mesh.children[0].visible=this.#viewMode==="overlay";}
  setMode(mode:ViewMode){this.#viewMode=mode;for(const m of this.#meshes.values())this.#applyView(m);this.canvas.dataset.viewMode=mode;this.draw();}
+ region(lo:Vec3|null,hi?:Vec3){this.#regionBox.visible=!!lo;if(lo&&hi)this.#regionBox.box.set(new THREE.Vector3(...lo),new THREE.Vector3(...hi));}
  showBounds(show:boolean){this.#showBounds=show;this.#bounds.visible=show;this.draw();}
  setDomain(domain:WorldDomain){
   this.#domain=domain;for(const m of this.#meshes.values()){this.#scene.remove(m);m.geometry.dispose();}this.#meshes.clear();

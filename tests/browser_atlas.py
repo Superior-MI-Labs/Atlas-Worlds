@@ -77,6 +77,9 @@ with sync_playwright() as p:
     scene=download(page,"#save")
     assert scene["schema"]=="atlas-worlds-scene/3"
     assert scene["placements"] and scene["materials"]
+    page.locator("summary",has_text="Reusable terrain regions").click()
+    region=download(page,"#saveRegion")
+    assert region["schema"]=="atlas-worlds-region/1" and region["bindings"][2]["ref"]["archive_sha256"]==digest
     fresh,more=setup(browser)
     fresh.locator("#openFile").set_input_files({"name":"scene.json","mimeType":"application/json","buffer":json.dumps(scene).encode()})
     fresh.wait_for_function("document.querySelector('#status').textContent==='Terrain opened'")
@@ -86,6 +89,14 @@ with sync_playwright() as p:
     fresh.locator("#brushFile").set_input_files({"name":"brush.json","mimeType":"application/json","buffer":json.dumps(recipe).encode()})
     fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Brush opened')")
     assert download(fresh,"#saveBrush")==recipe
+    fresh.locator("summary",has_text="Reusable terrain regions").click()
+    fresh.locator("#regionFile").set_input_files({"name":"region.json","mimeType":"application/json","buffer":json.dumps(region).encode()})
+    fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Region opened')")
+    fresh.locator("#regionOriginX").fill("5");fresh.locator("#regionOriginY").fill("0")
+    fresh.locator("#regionTurn").select_option("1")
+    fresh.once("dialog",lambda d:d.accept());fresh.locator("#insertRegion").click()
+    fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Region inserted')")
+    fresh.locator("#undo").click();assert download(fresh,"#save")==scene
     bad,bad_errors=setup(browser,True)
     bad.locator("#catalogToggle").click()
     bad.locator("#catalogResults .catalog-item").filter(has_text="Fixture grass").get_by_role("button",name="Use as A",exact=True).click()

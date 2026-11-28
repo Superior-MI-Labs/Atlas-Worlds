@@ -3,6 +3,7 @@ import {type MaterialBinding,type SpriteBinding} from "./composition/content-bin
 import {parseBrushPreset,type BrushPreset} from "./composition/brush-preset.ts";
 import type {Scatter} from "./composition/placements.ts";
 import type {Paint} from "./composition/material-weights.ts";
+import {parseRegion,latticePoint,regionCount,rotatedCounts,type Region} from "./composition/region.ts";
 import {TerrainWorld} from "./composition/world.ts";
 import {type Vec3,type BrushMode} from "./terrain/field.ts";
 import {meshChunk} from "./terrain/mesh.ts";
@@ -21,7 +22,22 @@ const paintSettings=():Paint|undefined=>mode==="paint"||dynamic&&couple.checked&
 const brushName=byId<HTMLInputElement>("brushName"),brushFile=byId<HTMLInputElement>("brushFile");
 const scatterOp=byId<HTMLSelectElement>("scatterOp"),density=byId<HTMLInputElement>("scatterDensity"),spacing=byId<HTMLInputElement>("scatterSpacing");
 const scatterSettings=():Scatter|undefined=>mode==="scatter"?{operation:scatterOp.value as Scatter["operation"],density:Number(density.value)/100,spacing_m:Number(spacing.value),...(scatterOp.value==="place"&&spriteSelection?{asset:spriteSelection}:{})}:undefined;
-let loading=false;
+let loading=false,region:Region|null=null;
+const regionFile=byId<HTMLInputElement>("regionFile"),regionTurn=byId<HTMLSelectElement>("regionTurn"),regionPreview=byId<HTMLInputElement>("regionPreview"),regionStatus=byId("regionStatus");
+const coords=(prefix:string):Vec3=>["X","Y","Z"].map(a=>{const e=byId<HTMLInputElement>(prefix+a);return e.value.trim()===""?NaN:Number(e.value);}) as unknown as Vec3;
+function setCoords(prefix:string,p:Vec3){["X","Y","Z"].forEach((a,i)=>byId<HTMLInputElement>(prefix+a).value=String(p[i]));}
+function regionBox(){
+ try{
+  let lo=coords("regionMin"),hi=coords("regionMax");
+  if(region){lo=coords("regionOrigin");hi=rotatedCounts(region.counts,Number(regionTurn.value)).map((v,i)=>lo[i]+(v-1)*region!.spacing) as unknown as Vec3; if(region.spacing!==world.spacing)throw Error("Region spacing mismatch");}
+  const a=latticePoint(lo,world.domain),b=latticePoint(hi,world.domain);regionCount(b.map((v,i)=>v-a[i]+1) as unknown as Vec3);
+  view.region(regionPreview.checked?lo:null,hi);regionStatus.textContent=region?"Loaded region · destination fits":"Capture bounds valid";
+ }catch(e){view.region(null);regionStatus.textContent=e instanceof Error?e.message:String(e);}
+}
+function resetRegionControls(){
+ const s=world.spacing;const lo=world.domain.min.map(v=>Math.max(v+1,-4)*s) as unknown as Vec3,hi=world.domain.max.map(v=>Math.min(v-1,4)*s) as unknown as Vec3;
+ setCoords("regionMin",lo);setCoords("regionMax",hi);setCoords("regionOrigin",lo);regionBox();
+}
 let world=new TerrainWorld(),view:Viewport;
 let dynamic=false;
 const dynamicMode=byId<HTMLSelectElement>("dynamicMode");
@@ -61,6 +77,8 @@ function sync(){
  for(const el of [worldX,worldY,worldZ,worldSpacing,button("newWorld"),viewMode,boundsToggle,button("left"),button("right"),button("tiltUp"),button("tiltDown"),button("topView"),button("home")])el.disabled=locked;
  button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
  button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked||!dynamic||["grab","mask","unmask","paint"].includes(mode);dynamicMode.disabled=locked||!dynamic;button("dynamicBrush").disabled=locked;button("dynamicBrush").setAttribute("aria-pressed",String(dynamic));button("clearMask").disabled=locked||!d.masked;for(const el of [button("catalogToggle"),button("clearMaterialA"),button("clearMaterialB"),button("clearSprite")])el.disabled=locked;for(const el of byId("catalogResults").querySelectorAll<HTMLButtonElement>("button"))el.disabled=locked;scatterOp.disabled=locked;density.disabled=locked;spacing.disabled=locked;brushName.disabled=locked;button("saveBrush").disabled=locked;button("openBrush").disabled=locked;
+ for(const e of byId("regionTools").querySelectorAll<HTMLInputElement|HTMLButtonElement|HTMLSelectElement>("input,button,select"))e.disabled=locked;
+ button("insertRegion").disabled=locked||!region;button("clearRegion").disabled=locked||!region;
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(!dynamic&&b.dataset.mode===mode));}
 }
 function render(){view.brush(hover,radius(),mode);view.draw();sync();}
@@ -73,7 +91,7 @@ function finish(commit:boolean){
 function replay(back:boolean){if(world.active||loading)return;remesh(world.replay(back));hover=null;status.textContent=back?"Undid stroke":"Redid stroke";render();}
 function navigate(fn:()=>void){if(world.active||pan||loading)return;fn();hover=null;render();}
 function replaceWorld(next:TerrainWorld){
- world=next;hover=null;pan=null;pointer=null;grabStart=null;view.setDomain(world.domain);
+ world=next;hover=null;pan=null;pointer=null;grabStart=null;view.setDomain(world.domain);resetRegionControls();
  [worldX.value,worldY.value,worldZ.value]=world.domain.dimensions_m.map(String);worldSpacing.value=String(world.spacing);
  byId("dimensions").textContent=world.domain.dimensions_m.map(v=>v.toFixed(2).replace(/\.?0+$/,"")).join(" × ")+" m (X/Y/Z)";
  elevation.min=String(Math.min(-16,world.domain.min[2]*world.spacing));elevation.max=String(Math.max(48,world.domain.max[2]*world.spacing));
@@ -102,6 +120,13 @@ async function selectCatalog(item:CatalogCandidate,slot:number){
  finally{loading=false;render();}
 }
 function bind(){
+ for(const e of byId("regionTools").querySelectorAll<HTMLInputElement|HTMLSelectElement>("input[type=number],input[type=checkbox],select"))e.oninput=()=>{regionBox();render();};
+ button("saveRegion").onclick=()=>{if(world.active||loading)return;try{const r=world.captureRegion(coords("regionMin"),coords("regionMax"));downloadJson(r,"atlas-worlds-region.json");status.textContent="Region saved";}catch(e){regionStatus.textContent=e instanceof Error?e.message:String(e);}};
+ button("openRegion").onclick=()=>{if(!world.active&&!loading)regionFile.click();};
+ regionFile.onchange=async()=>{const file=regionFile.files?.[0];regionFile.value="";if(!file||world.active||loading)return;loading=true;sync();try{if(file.size>32_000_000)throw Error("Region file exceeds 32 MB");const next=parseRegion(JSON.parse(await file.text()));await provider.ensure([...next.bindings,...next.placements.map(p=>p.definition)]);region=next;regionBox();status.textContent="Region opened · set destination and insert";}catch(e){regionStatus.textContent="Could not open region: "+(e instanceof Error?e.message:String(e));}finally{loading=false;render();}};
+ button("clearRegion").onclick=()=>{if(world.active||loading)return;region=null;regionBox();render();};
+ button("insertRegion").onclick=()=>{if(world.active||loading||!region)return;try{if(!confirm("Replace terrain, paint and instances inside the destination region?"))return;remesh(world.insertRegion(region,coords("regionOrigin"),Number(regionTurn.value)));if(world.materialBindings(false).length>2){viewMode.value="textured";view.setMode("textured");}status.textContent="Region inserted · undo to restore";render();}catch(e){regionStatus.textContent="Could not insert: "+(e instanceof Error?e.message:String(e));}};
+
  button("catalogToggle").onclick=()=>{if(world.active||loading)return;const panel=byId("catalog");panel.hidden=!panel.hidden;document.querySelector("main")!.classList.toggle("catalog-open",!panel.hidden);if(!panel.hidden)void updateCatalog();};
  byId<HTMLInputElement>("catalogSearch").oninput=()=>void updateCatalog();
  byId<HTMLSelectElement>("catalogFilter").onchange=()=>void updateCatalog();
@@ -134,7 +159,7 @@ function bind(){
  };
  button("undo").onclick=()=>replay(true);button("redo").onclick=()=>replay(false);
  button("reset").onclick=()=>{
-  if(world.active||loading)return;if((world.diagnostics.edited||world.diagnostics.painted||world.diagnostics.placed)&&!confirm("Reset the landscape and discard your current sculpting?"))return;
+  if(world.active||loading)return;if(dirty()&&!confirm("Reset the landscape and discard your current sculpting?"))return;
   replaceWorld(new TerrainWorld(world.spacing,world.domain.dimensions_m));status.textContent="Fresh landscape";
  };
  button("newWorld").onclick=()=>{if(world.active||loading)return;try{
@@ -180,5 +205,5 @@ function bind(){
  new ResizeObserver(()=>view.resize()).observe(canvas);
 }
 try{
- view=new Viewport(canvas);assetLabels();view.setMode("shaded");remesh(world.domain.chunks);bind();view.resize();render();status.textContent="Ready · choose a brush and paint the landscape";
+ view=new Viewport(canvas);resetRegionControls();assetLabels();view.setMode("shaded");remesh(world.domain.chunks);bind();view.resize();render();status.textContent="Ready · choose a brush and paint the landscape";
 }catch(e){status.textContent="Unable to start terrain renderer: "+(e instanceof Error?e.message:String(e));throw e;}
