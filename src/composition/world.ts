@@ -5,7 +5,7 @@ import {Protection,type ProtectionRow} from "./protection.ts";
 import {parseRegion,latticePoint,regionCount,localPoints,placementAnchor,rotatePoint,rotatedCounts,within,type Region,type RegionSample} from "./region.ts";
 import {legacyToZUp} from "../terrain/domain.ts";
 import type {FieldSave} from "../terrain/field.ts";
-import {Placements,validateScatter,nearestSurface,type Scatter,type Placement,type PlacementPatch} from "./placements.ts";
+import {Placements,validateScatter,nearestSurface,legacyAnchorMatches,type Scatter,type Placement,type PlacementPatch} from "./placements.ts";
 type Change={geometry:Patch;materials:MaterialPatch;placements:PlacementPatch;protection:Patch;palette?:{before:readonly MaterialBinding[];after:readonly MaterialBinding[]}};
 type WorldSave=Omit<FieldSave,"schema">&{schema:"atlas-worlds-scene/2"|"atlas-worlds-scene/3"|"atlas-worlds-scene/4";axes:"xyz-z-up";palette:"diagnostic/1"|"atlas/1";bindings?:readonly MaterialBinding[];materials:MaterialRow[];placements:Placement[];masks:ProtectionRow[]};
 type LegacyTerrain={schema:"atlas-worlds-terrain/1"|"atlas-worlds-terrain/2";base:string;spacing:number;samples:unknown[];palette?:string;materials?:unknown[]};
@@ -70,7 +70,7 @@ export class TerrainWorld{
   const world=new TerrainWorld(field.spacing,field.domain.dimensions_m);world.#field=field;
   world.#palette=real?validatePalette(s.bindings):DIAGNOSTIC_PALETTE;
   assert(real||Array.isArray(s.placements)&&s.placements.every(p=>p.definition==="diagnostic-marker/1"),"Invalid diagnostic scene binding");
-  world.#materials=MaterialWeights.restore(s.materials,field.domain,world.#palette.length);world.#placements=Placements.restore(s.placements,field.domain);world.#protection=Protection.restore(s.masks,field.domain);return world;
+  world.#materials=MaterialWeights.restore(s.materials,field.domain,world.#palette.length);world.#placements=Placements.restore(s.placements,field.domain);assert(s.schema==="atlas-worlds-scene/4"||world.placements(false).every(p=>legacyAnchorMatches(p,field.domain)),"Invalid legacy placement anchor");world.#protection=Protection.restore(s.masks,field.domain);return world;
  }
  breakStroke(){if(this.#stroke)this.#stroke.last=null;}
  dab(center:Vec3):Vec3[]{

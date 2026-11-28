@@ -31,7 +31,8 @@ function sampleCache(field:Sampler,o:Vec3){
  }
  return {get,gradient};
 }
-export function meshChunk(field:MaterialSampler,o:Vec3):MeshData{
+export function meshChunk(field:MaterialSampler,o:Vec3,stride:1|2|4=1):MeshData{
+ assert([1,2,4].includes(stride),"Invalid render sampling stride");
  assert(o.every((v,i)=>Number.isInteger(v)&&(v-field.domain.min[i])%BLOCK===0&&v>=field.domain.min[i]&&v<field.domain.max[i]),"Invalid mesh chunk");
  const positions:number[]=[],normals:number[]=[],colors:number[]=[],maskColors:number[]=[],weightColors:number[]=[],atlasBaseColors:number[]=[],atlasWeights0:number[]=[],atlasWeights1:number[]=[];
  const points:Vec3[]=[],values:number[]=[],local:Vec3[]=[];
@@ -54,9 +55,9 @@ export function meshChunk(field:MaterialSampler,o:Vec3):MeshData{
    weightColors.push(...[0,1,2].map(c=>.12*base+weights.reduce((sum,w,i)=>sum+w*palette[i][c],0)));
   }
  };
- for(let x=0;x<BLOCK;x++)for(let y=0;y<BLOCK;y++)for(let z=0;z<BLOCK;z++){
+ for(let x=0;x<BLOCK;x+=stride)for(let y=0;y<BLOCK;y+=stride)for(let z=0;z<BLOCK;z+=stride){
   for(let i=0;i<8;i++){
-   const c=CORNERS[i],p:Vec3=[x+c[0],y+c[1],z+c[2]];
+   const c=CORNERS[i],p:Vec3=[x+c[0]*stride,y+c[1]*stride,z+c[2]*stride];
    local[i]=p;points[i]=[(o[0]+p[0])*s,(o[1]+p[1])*s,(o[2]+p[2])*s];values[i]=cache.get(...p);
   }
   if(values.every(v=>v>=0)||values.every(v=>v<0))continue;

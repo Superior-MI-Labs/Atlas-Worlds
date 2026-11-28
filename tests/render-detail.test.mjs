@@ -1,0 +1,2 @@
+import test from "node:test";import assert from "node:assert/strict";import {TerrainWorld} from "../src/composition/world.ts";import {meshChunk} from "../src/terrain/mesh.ts";
+test("render detail reduces actual triangles without changing authoritative samples",()=>{const w=new TerrainWorld(),initial=w.snapshot(),count=s=>w.domain.chunks.reduce((n,o)=>n+meshChunk(w,o,s).positions.length/9,0);const a=count(1),b=count(2),c=count(4);assert.ok(a>b&&b>c&&c>0);assert.deepEqual(w.snapshot(),initial);assert.throws(()=>meshChunk(w,[0,0,0],3));});

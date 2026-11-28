@@ -41,7 +41,7 @@ function resetRegionControls(){
 }
 let world=new TerrainWorld(),view:Viewport;
 let singlePlacement=false;
-let dynamic=false,selecting=false,selectedInstance:string|null=null,movePointer:number|null=null;
+let dynamic=false,selecting=false,selectedInstance:string|null=null,movePointer:number|null=null,moveStart:readonly [number,number]|null=null;
 const dynamicMode=byId<HTMLSelectElement>("dynamicMode");
 let grabStart:{point:Vec3;x:number;y:number}|null=null;
 let mode:BrushMode="raise",pointer:number|null=null,pan:{id:number;x:number;y:number;orbit:boolean}|null=null,hover:Vec3|null=null;
@@ -74,14 +74,15 @@ function updateInspector(){
  const width=100*r/(Number(radiusInput.max)||8);let d="M0 55";for(let x=0;x<=240;x+=2){const n=Math.abs(x-120)/width,y=55+(n<1?sign*32*power*(1-n*n)*(1-soft*n):0);d+=" L"+x+" "+y.toFixed(2);}d+=" L240 100 L0 100 Z";byId("profilePath").setAttribute("d",d);byId("profileSize").textContent=(r*2).toFixed(1)+" m diameter";
 }
 function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("strengthValue").textContent=strength.value+"%";byId("falloffValue").textContent=falloff.value+"%";byId("patternAmountValue").textContent=patternAmount.value+"%";byId("patternScaleValue").textContent=patternScale.value+" m";byId("patternSeedValue").textContent=patternSeed.value;byId("elevationValue").textContent=elevation.value+" m";byId("elevationFeatherValue").textContent=elevationFeather.value+" m";byId("maxInclinationValue").textContent=maxInclination.value==="180"?"Any":maxInclination.value+"°";byId("paintBalanceValue").textContent=balance.value+"%";byId("paintTransitionValue").textContent=transition.value+"%";byId("scatterDensityValue").textContent=density.value+"%";byId("scatterSpacingValue").textContent=spacing.value+" m";}
-function remesh(origins:Iterable<Vec3>){for(const o of origins)view.replace(o,meshChunk(world,o));view.atlasMaterials(world.materialBindings(),b=>provider.lookup(b));view.placements(world.placements(),b=>provider.lookup(b));}
+const meshDetail=byId<HTMLSelectElement>("meshDetail");
+function remesh(origins:Iterable<Vec3>){const stride=Number(meshDetail.value) as 1|2|4;for(const o of origins)view.replace(o,meshChunk(world,o,stride));view.atlasMaterials(world.materialBindings(),b=>provider.lookup(b));view.placements(world.placements(),b=>provider.lookup(b));}
 function sync(){
  const d=world.diagnostics;
  stats.dataset.triangles=String(view.triangles);stats.dataset.axes="xyz-z-up";
  stats.textContent=`${view.triangles.toLocaleString()} triangles · ${view.meshCount} active mesh blocks · ${d.edited.toLocaleString()} edited samples · ${d.painted.toLocaleString()} painted samples · ${d.placed} placements · ${d.masked} masked samples`;
  for(const [k,v] of Object.entries(d))stats.dataset[k]=String(v);
  const locked=world.active||loading;
- for(const el of [worldX,worldY,worldZ,worldSpacing,button("newWorld"),viewMode,boundsToggle,button("left"),button("right"),button("tiltUp"),button("tiltDown"),button("topView"),button("home")])el.disabled=locked;
+ for(const el of [worldX,worldY,worldZ,worldSpacing,button("newWorld"),viewMode,meshDetail,boundsToggle,button("left"),button("right"),button("tiltUp"),button("tiltDown"),button("topView"),button("home")])el.disabled=locked;
  button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
  button("selectTool").disabled=locked;button("selectTool").setAttribute("aria-pressed",String(selecting));button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked||!dynamic||["grab","mask","unmask","paint"].includes(mode);dynamicMode.disabled=locked||!dynamic;button("dynamicBrush").disabled=locked;button("dynamicBrush").setAttribute("aria-pressed",String(dynamic));button("clearMask").disabled=locked||!d.masked;for(const el of [button("catalogToggle"),button("clearMaterialA"),button("clearMaterialB"),button("clearSprite")])el.disabled=locked;for(const el of byId("catalogResults").querySelectorAll<HTMLButtonElement>("button"))el.disabled=locked;scatterOp.disabled=locked;density.disabled=locked;spacing.disabled=locked;brushName.disabled=locked;button("saveBrush").disabled=locked;button("openBrush").disabled=locked;
  for(const e of byId("regionTools").querySelectorAll<HTMLInputElement|HTMLButtonElement|HTMLSelectElement>("input,button,select"))e.disabled=locked;
@@ -232,6 +233,7 @@ function bind(){
  }catch(e){status.textContent="Could not create workspace: "+(e instanceof Error?e.message:String(e));}};
  button("left").onclick=()=>navigate(()=>view.rotate(-Math.PI/12));button("right").onclick=()=>navigate(()=>view.rotate(Math.PI/12));button("home").onclick=()=>navigate(()=>view.reset());
  button("tiltUp").onclick=()=>navigate(()=>view.tilt(Math.PI/12));button("tiltDown").onclick=()=>navigate(()=>view.tilt(-Math.PI/12));button("topView").onclick=()=>navigate(()=>view.top());
+ meshDetail.onchange=()=>{if(world.active||loading)return;remesh(world.domain.chunks);status.textContent="Render detail changed · editing resolution preserved";render();};
  viewMode.onchange=()=>navigate(()=>view.setMode(viewMode.value as ViewMode));boundsToggle.onchange=()=>navigate(()=>view.showBounds(boundsToggle.checked));
  button("clearMask").onclick=()=>{if(world.active||loading)return;remesh(world.clearProtection());status.textContent="Protection cleared";render();};
  button("selectTool").onclick=()=>{if(world.active||loading)return;selecting=true;singlePlacement=false;selectedInstance=null;dynamic=false;status.textContent="Select an object, then drag to move";render();};
@@ -244,7 +246,7 @@ function bind(){
   if(pointer!==null||pan||loading)return;canvas.focus({preventScroll:true});
   if(e.button===1||e.button===2){e.preventDefault();pan={id:e.pointerId,x:e.clientX,y:e.clientY,orbit:e.button===2&&!e.shiftKey};canvas.setPointerCapture(e.pointerId);return;}
   if(e.button!==0)return;
-  if(selecting){selectedInstance=view.pickInstance(e.clientX,e.clientY);if(selectedInstance){movePointer=e.pointerId;canvas.setPointerCapture(e.pointerId);status.textContent="Selected · drag to a nearby terrain surface";}else status.textContent="Select a placed object";render();return;}
+  if(selecting){selectedInstance=view.pickInstance(e.clientX,e.clientY);if(selectedInstance){movePointer=e.pointerId;moveStart=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId);status.textContent="Selected · drag to a nearby terrain surface";}else status.textContent="Select a placed object";render();return;}
   hover=view.pick(e.clientX,e.clientY);if(!hover)return;
   if(singlePlacement&&spriteSelection){try{world.placeAt(hover,spriteSelection);remesh([]);status.textContent="Asset placed";}catch(e){status.textContent=e instanceof Error?e.message:String(e);}render();return;}
   try{world.begin(mode,radius(),settings(),paintSettings(),scatterSettings());}catch(e){status.textContent="Brush rejected: "+(e instanceof Error?e.message:String(e));render();return;}
@@ -256,16 +258,17 @@ function bind(){
   if(pointer!==null&&pointer!==e.pointerId)return;
   hover=grabStart?view.dragPoint(grabStart.point,e.clientX-grabStart.x,e.clientY-grabStart.y):view.pick(e.clientX,e.clientY);if(world.active)dab(hover);render();
  };
- canvas.onpointerup=e=>{if(movePointer===e.pointerId){movePointer=null;const p=view.pick(e.clientX,e.clientY),item=world.placements(false).find(p=>p.id===selectedInstance);if(p&&item){try{selectedInstance=world.placeAt(p,item.definition,item.id)??item.id;remesh([]);status.textContent="Object moved";}catch(e){status.textContent=e instanceof Error?e.message:String(e);}}render();return;}if(pointer===e.pointerId)finish(true);if(pan?.id===e.pointerId)pan=null;};
- canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(movePointer===e.pointerId)movePointer=null;if(pointer===e.pointerId)finish(false);if(pan?.id===e.pointerId)pan=null;};
+ canvas.onpointerup=e=>{if(movePointer===e.pointerId){movePointer=null;const moved=!!moveStart&&Math.hypot(e.clientX-moveStart[0],e.clientY-moveStart[1])>=4;moveStart=null;if(!moved){render();return;}const p=view.pick(e.clientX,e.clientY),item=world.placements(false).find(p=>p.id===selectedInstance);if(p&&item){try{selectedInstance=world.placeAt(p,item.definition,item.id)??item.id;remesh([]);status.textContent="Object moved";}catch(e){status.textContent=e instanceof Error?e.message:String(e);}}render();return;}if(pointer===e.pointerId)finish(true);if(pan?.id===e.pointerId)pan=null;};
+ canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(movePointer===e.pointerId){movePointer=null;moveStart=null;}if(pointer===e.pointerId)finish(false);if(pan?.id===e.pointerId)pan=null;};
  canvas.onpointerleave=()=>{if(!world.active&&!pan){hover=null;render();}};
  canvas.addEventListener("wheel",e=>{e.preventDefault();navigate(()=>view.zoom(e.deltaY));},{passive:false});
  window.addEventListener("keydown",e=>{
   if(e.key==="Escape"&&world.active){e.preventDefault();finish(false);return;}
-  if(e.target!==canvas)return;
+  const target=e.target as HTMLElement|null;if(target?.closest?.("input,textarea,select,[contenteditable=true]"))return;
   if(!world.active&&!loading&&/^Digit[0-9]$/.test(e.code)){e.preventDefault();if(e.repeat)return;const slot=(Number(e.code.at(-1))+9)%10;if(e.shiftKey){inventory.setBank(slot);persistInventory();}else{const id=inventory.slots()[slot],entry=id?inventory.get(id):undefined;if(entry)void activateEntry(entry);}return;}
   if(!world.active&&!loading&&e.shiftKey&&["ArrowUp","ArrowDown"].includes(e.code)){e.preventDefault();inventory.setBank((inventory.bank+(e.code==="ArrowUp"?9:1))%10);persistInventory();return;}
   if(e.code==="KeyB"&&!e.repeat&&!e.ctrlKey&&!e.metaKey){e.preventDefault();button("catalogToggle").click();return;}
+  if(e.target!==canvas)return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();replay(!e.shiftKey);}
   else if(e.code==="KeyQ"&&!e.repeat)navigate(()=>view.holdRotate(-1));
   else if(e.code==="KeyE"&&!e.repeat)navigate(()=>view.holdRotate(1));

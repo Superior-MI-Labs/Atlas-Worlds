@@ -100,6 +100,8 @@ with sync_playwright() as p:
     page.locator("#topView").click();page.wait_for_function("document.querySelector('#view').dataset.rotating==='false'")
     assert abs(float(canvas.get_attribute("data-pitch"))-90)<.01
     triangles=stats.get_attribute("data-triangles")
+    page.locator("#meshDetail").select_option("2");assert int(stats.get_attribute("data-triangles"))<int(triangles)
+    page.locator("#meshDetail").select_option("1");assert stats.get_attribute("data-triangles")==triangles
     for mode in ["flat","wireframe","solid","overlay","mask","weights","shaded"]:
         page.locator("#viewMode").select_option(mode);assert canvas.get_attribute("data-view-mode")==mode
         assert stats.get_attribute("data-triangles")==triangles

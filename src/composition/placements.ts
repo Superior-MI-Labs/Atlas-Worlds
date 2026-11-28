@@ -18,6 +18,7 @@ export function validateScatter(p:Scatter){
 }
 function copy(p:Placement):Placement{return Object.freeze({...p,definition:copyPlacementBinding(p.definition),position:Object.freeze([...p.position] as [number,number,number])});}
 const same=(a:Placement|null,b:Placement|null)=>a===b||!!a&&!!b&&a.id===b.id&&bindingKey(a.definition)===bindingKey(b.definition)&&a.position.every((v,i)=>v===b.position[i]);
+export function legacyAnchorMatches(p:Placement,domain:WorldDomain){const m=/^marker:(-?\d+),(-?\d+),(-?\d+)$/.exec(p.id);if(!m)return false;const z=p.position[2]/domain.spacing;return z>=Number(m[3])-1e-10&&z<=Number(m[3])+1+1e-10;}
 function valid(p:Placement,domain:WorldDomain){
  const spacing=domain.spacing;
  if(!p||typeof p!=="object"||Object.keys(p).length!==3||typeof p.id!=="string"||!Array.isArray(p.position)||p.position.length!==3||!domain.contains(p.position,true))return false;
