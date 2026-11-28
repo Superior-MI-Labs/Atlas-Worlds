@@ -46,7 +46,7 @@ test("neighbor mesh boundaries agree exactly before, during, and after a crossin
 });
 test("mesh output is finite, nondegenerate and bounded",()=>{
  const w=new TerrainWorld();let triangles=0;
- for(const o of chunkOrigins){const m=meshChunk(w,o);assert.equal(m.positions.length,m.colors.length);assert.equal(m.positions.length%9,0);
+ for(const o of chunkOrigins){const m=meshChunk(w,o);assert.equal(m.positions.length,m.colors.length);assert.equal(m.positions.length,m.normals.length);assert.equal(m.positions.length%9,0);
   for(let i=0;i<m.positions.length;i+=9){
    const a=m.positions.slice(i,i+3),b=m.positions.slice(i+3,i+6),c=m.positions.slice(i+6,i+9);
    const u=b.map((v,k)=>v-a[k]),v=c.map((v,k)=>v-a[k]);assert.ok(Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])>0);
@@ -85,4 +85,36 @@ test("save and restore committed sparse samples exactly without mesh or history"
 test("invalid first dab cannot poison the stroke's flatten plane",()=>{
  const w=new TerrainWorld();w.begin("flatten",2);assert.throws(()=>w.dab([0,100,0]),/brush center/);
  assert.equal(w.diagnostics.preview,0);w.dab([0,2,0]);assert.equal(w.sample([0,2,0]),0);w.finish(false);
+});
+
+test("cached extraction reduces field reads; planar field normals are physical and outward",()=>{
+ let reads=0;const field={spacing:1,sample(p){reads++;return p[1]-.37;}};
+ const m=meshChunk(field,[0,0,0]);assert.ok(m.positions.length>0);
+ // Prior extraction read eight corners per cube: 8*8^3=4096.
+ // The halo cache has at most (8+3)^3 slots, even with gradients.
+ assert.ok(reads<=11**3,reads);
+ for(let i=0;i<m.positions.length;i+=3){assert.ok(Math.abs(m.positions[i+1]-.37)<1e-6);assert.deepEqual([...m.normals.slice(i,i+3)],[0,1,0]);}
+});
+function boundaryNormals(m,axis,value){
+ const entries=new Map();
+ for(let i=0;i<m.positions.length;i+=3){
+  const p=[...m.positions.slice(i,i+3)];if(p[axis]!==value)continue;
+  const n=[...m.normals.slice(i,i+3)],k=p.join(",");
+  assert.ok(n.every(Number.isFinite)&&Math.abs(Math.hypot(...n)-1)<1e-6);
+  if(entries.has(k))assert.deepEqual(entries.get(k),n);
+  entries.set(k,n);
+ }
+ return [...entries].sort((a,b)=>a[0].localeCompare(b[0]));
+}
+test("normal halo changes propagate across chunk seams even without geometry changes",()=>{
+ const f=new ScalarField(),left=[-8,0,0],right=[0,0,0],point=[1,1,3];
+ const before=meshChunk(f,left),other=meshChunk(f,right),a=boundaryNormals(before,0,0),b=boundaryNormals(other,0,0);
+ assert.ok(a.length>0);assert.deepEqual(a,b);
+ const patch=new Map([[point.join(","),{point,before:f.sample(point),after:f.sample(point)+.75}]]);
+ f.apply(patch);
+ const changed=affectedChunks([point]);assert.ok(changed.some(o=>o.join(",")===left.join(",")));assert.ok(changed.some(o=>o.join(",")===right.join(",")));
+ const next=meshChunk(f,left),nextOther=meshChunk(f,right);assert.deepEqual(next.positions,before.positions);
+ assert.notDeepEqual(next.normals,before.normals);
+ assert.deepEqual(boundaryNormals(next,0,0),boundaryNormals(nextOther,0,0));
+ f.apply(patch,true);assert.deepEqual(meshChunk(f,left).normals,before.normals);
 });

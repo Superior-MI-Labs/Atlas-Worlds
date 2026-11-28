@@ -10,7 +10,7 @@ export class Viewport{
  #yaw=Math.PI/4;
  #height=44;
  #meshes=new Map<string,THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>>();
- #material=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1});
+ #material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1});
  #ray=new THREE.Raycaster();
  #brush:THREE.Mesh;
  constructor(canvas:HTMLCanvasElement){
@@ -45,7 +45,7 @@ export class Viewport{
   if(!data.positions.length)return;
   const g=new THREE.BufferGeometry();
   g.setAttribute("position",new THREE.BufferAttribute(data.positions,3));g.setAttribute("color",new THREE.BufferAttribute(data.colors,3));
-  g.computeVertexNormals();g.computeBoundingSphere();
+  g.setAttribute("normal",new THREE.BufferAttribute(data.normals,3));g.computeBoundingSphere();
   const mesh=new THREE.Mesh(g,this.#material);this.#meshes.set(k,mesh);this.#scene.add(mesh);
  }
  pick(clientX:number,clientY:number):Vec3|null{
