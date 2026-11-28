@@ -21,7 +21,7 @@ export class Protection{
   for(const [k,e] of patch)assert(this.domain.inside(e.point,true)&&k===key(e.point)&&[e.before,e.after].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=TOTAL)&&this.raw(e.point)===(reverse?e.after:e.before),"Stale or invalid protection patch");
  }
  apply(patch:Patch,reverse=false){this.validate(patch,reverse);for(const [k,e] of patch){const v=reverse?e.before:e.after;if(v===0)this.#samples.delete(k);else this.#samples.set(k,v);}}
- clearPatch():Patch{return new Map(this.snapshot().map(([x,y,z,v])=>[key([x,y,z]),{point:[x,y,z],before:v,after:0}]));}
+ clearPatch():Patch{return new Map<string,{point:Vec3;before:number;after:number}>(this.snapshot().map(([x,y,z,v])=>[key([x,y,z]),{point:[x,y,z],before:v,after:0}]));}
  snapshot():ProtectionRow[]{const rows:ProtectionRow[]=[];for(const [k,v] of this.#samples){const [x,y,z]=k.split(",").map(Number);rows.push([x,y,z,v]);}return rows.sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]);}
  static restore(raw:unknown,domain:WorldDomain){
   assert(Array.isArray(raw)&&raw.length<=domain.maxSamples,"Invalid protection samples");

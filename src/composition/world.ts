@@ -13,8 +13,9 @@ function migrateLegacy(raw:unknown):WorldSave{
  const wrapped=scene?.schema==="atlas-worlds-scene/1",s=(wrapped?scene.terrain:raw) as LegacyTerrain;
  assert(s&&["atlas-worlds-terrain/1","atlas-worlds-terrain/2"].includes(s.schema)&&s.base==="starter-island/1"&&Array.isArray(s.samples),"Invalid terrain save");
  const painted=s.schema==="atlas-worlds-terrain/2";
- assert(Object.keys(s).length===(painted?6:4)&&(!painted||s.palette==="diagnostic/1"&&Array.isArray(s.materials)&&s.materials.length>0),"Invalid legacy material save");
- assert(!wrapped||Object.keys(scene).length===3&&Array.isArray(scene.placements)&&scene.placements.length>0,"Invalid legacy scene save");
+ assert(Number.isFinite(s.spacing)&&s.spacing>=.5&&s.spacing<=2&&s.samples.length<=47*31*31&&s.samples.every(row=>Array.isArray(row)&&row.length===4&&Number.isFinite(row[3])&&Math.abs(row[3])<=64*s.spacing),"Invalid legacy terrain samples");
+ assert(Object.keys(s).length===(painted?6:4)&&(!painted||s.palette==="diagnostic/1"&&Array.isArray(s.materials)&&s.materials.length>0&&s.materials.length<=47*31*31),"Invalid legacy material save");
+ assert(!wrapped||Object.keys(scene).length===3&&Array.isArray(scene.placements)&&scene.placements.length>0&&scene.placements.length<=1024,"Invalid legacy scene save");
  const placements=(wrapped?scene.placements!:[]).map(raw=>{
   const p=raw as Placement,m=typeof p?.id==="string"?/^marker:(-?\d+),(-?\d+),(-?\d+)$/.exec(p.id):null;
   assert(m&&Object.keys(p).length===3&&Array.isArray(p.position)&&p.position.length===3&&p.position.every(Number.isFinite),"Invalid legacy placement");

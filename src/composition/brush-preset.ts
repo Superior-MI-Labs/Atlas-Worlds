@@ -18,7 +18,7 @@ export function parseBrushPreset(raw:unknown,spacing:number):BrushPreset{
  validateBrush(spacing,p.radius_m,p.mode,p.settings);
  assert(p.schema==="atlas-worlds-brush/3"?p.tool==="builder"||p.tool==="dynamic":p.tool===undefined&&["add","carve","smooth","flatten","paint","scatter"].includes(p.mode),"Invalid brush tool/version");
  assert(p.schema==="atlas-worlds-brush/1"?p.mode!=="scatter"&&p.scatter===undefined:p.schema==="atlas-worlds-brush/2"?p.mode==="scatter"&&!!p.scatter:(p.mode==="scatter")===!!p.scatter,"Invalid scatter recipe version");if(p.scatter)validateScatter(p.scatter);
- assert(!["mask","unmask","grab"].includes(p.mode)||!p.paint&&!p.scatter,"Standalone tool cannot combine operations");
+ assert(!["mask","unmask","grab"].includes(p.mode)||!p.paint&&!p.scatter&&p.tool!=="dynamic","Standalone tool cannot combine operations");
  assert(p.schema!=="atlas-worlds-brush/3"||p.tool==="dynamic"||p.mode==="paint"||p.paint===undefined,"Builder tool cannot include extra paint");
  assert(p.mode!=="paint"||p.paint!==undefined,"Paint settings required");
  if(p.paint!==undefined){
