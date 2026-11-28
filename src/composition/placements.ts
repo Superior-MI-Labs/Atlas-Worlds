@@ -22,12 +22,27 @@ function valid(p:Placement,domain:WorldDomain){
  const spacing=domain.spacing;
  if(!p||typeof p!=="object"||Object.keys(p).length!==3||typeof p.id!=="string"||!Array.isArray(p.position)||p.position.length!==3||!domain.contains(p.position,true))return false;
  try{validatePlacementBinding(p.definition);}catch{return false;}
- const [x,y,z]=p.position.map(v=>v/spacing);
+ const [x,y]=p.position.map(v=>v/spacing);
  const match=/^marker:(-?\d+),(-?\d+),(-?\d+)$/.exec(p.id);
- return !!match&&Math.abs(Number(match[1])-x)<1e-10&&Math.abs(Number(match[2])-y)<1e-10&&Number(match[3])<=z+1e-10&&z<=Number(match[3])+1+1e-10&&p.id===idFor(Number(match[1]),Number(match[2]),Number(match[3]));
+ return !!match&&Math.abs(Number(match[1])-x)<1e-10&&Math.abs(Number(match[2])-y)<1e-10&&p.id===idFor(Number(match[1]),Number(match[2]),Number(match[3]));
 }
+// Follow a local upward crossing, not the highest ground in a column.
+function crossings(field:Sampler,x:number,y:number){const out:number[]=[];for(let z=field.domain.min[2];z<field.domain.max[2];z++){const a=field.sample([x,y,z]),b=field.sample([x,y,z+1]);if(a<0&&b>=0)out.push((z+a/(a-b))*field.spacing);}return out;}
 export class Placements{
  #entries=new Map<string,Placement>();
+ follow(patch:PlacementPatch,before:Sampler,after:Sampler,changed:Iterable<Vec3>){
+  patch.clear();const columns=new Set(Array.from(changed,p=>p[0]+","+p[1]));
+  for(const p of this.#entries.values()){
+   const s=before.spacing,x=Math.round(p.position[0]/s),y=Math.round(p.position[1]/s);
+   if(!columns.has(x+","+y))continue;
+   const a=crossings(before,x,y),b=crossings(after,x,y),index=a.findIndex(z=>Math.abs(z-p.position[2])<1e-7);
+   if(index<0||a.length!==b.length||Math.abs(b[index]-a[index])>4*s||Math.abs(b[index]-a[index])<1e-10)continue;
+   if(before.protectionSample&&interpolateSample(before,p.position,q=>before.protectionSample!(q))>0)continue;
+   const position:Vec3=[p.position[0],p.position[1],b[index]];
+   if(!after.domain.contains(position,true))continue;
+   patch.set(p.id,{before:p,after:copy({...p,position})});
+  }
+ }
  get count(){return this.#entries.size;}
  list(patch?:PlacementPatch){const out=new Map(this.#entries);if(patch)for(const [id,e] of patch)e.after?out.set(id,e.after):out.delete(id);return [...out.values()].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);}
  dab(patch:PlacementPatch,field:Sampler,center:Vec3,radius:number,settings:BrushSettings,scatter:Scatter){
