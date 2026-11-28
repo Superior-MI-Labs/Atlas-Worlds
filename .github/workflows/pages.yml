@@ -18,10 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install dependencies
-        run: if test -f package-lock.json; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
-      - name: Record initial public dependency lock
-        run: if ! git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then node -e 'const s=JSON.stringify(require("./package-lock.json"));for(let i=0;i<s.length;i+=1000)console.log("WORLDS_LOCK:"+s.slice(i,i+1000))'; fi
+      - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
       - run: python3 -m pip install playwright && python3 -m playwright install --with-deps chromium
