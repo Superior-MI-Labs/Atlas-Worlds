@@ -61,6 +61,7 @@ export class ScalarField {
   return patch?.get(key(p))?.after??this.#blocks.get(blockKey(p))?.get(key(p))??this.#base(p);
  }
  dab(patch:Patch,center:Vec3,radius:number,mode:SculptMode,settings=DEFAULT_BRUSH,planeY=center[1]):Vec3[]{
+  assert(["add","carve","smooth","flatten"].includes(mode),"Invalid sculpt mode");
   validateBrush(this.spacing,radius,mode,settings);
   validateCenter(center,this.spacing);
   assert(Number.isFinite(planeY)&&planeY>=MIN[1]*this.spacing&&planeY<=MAX[1]*this.spacing,"Invalid flatten plane");

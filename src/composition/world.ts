@@ -31,7 +31,7 @@ export class TerrainWorld{
  }
  #terrainSnapshot():WorldSave{assert(!this.#stroke,"Finish the active stroke before saving");const base=this.#field.snapshot();return this.#materials.count?{...base,schema:"atlas-worlds-terrain/2",palette:"diagnostic/1",materials:this.#materials.snapshot()}:base;}
  snapshot():WorldSave|SceneSave{const terrain=this.#terrainSnapshot();return this.#placements.count?{schema:"atlas-worlds-scene/1",terrain,placements:this.#placements.list()}:terrain;}
- static restore(raw:unknown){
+ static restore(raw:unknown):TerrainWorld{
   const scene=raw as SceneSave;
   if(scene&&scene.schema==="atlas-worlds-scene/1"){
    assert(Object.keys(scene).length===3&&scene.terrain&&["atlas-worlds-terrain/1","atlas-worlds-terrain/2"].includes(scene.terrain.schema),"Invalid scene save");

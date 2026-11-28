@@ -33,3 +33,7 @@ test("scatter recipe is versioned and rejects unsupported composition",()=>{
  assert.throws(()=>parseBrushPreset({...p,schema:"atlas-worlds-brush/1"},1));
  assert.throws(()=>parseBrushPreset({...p,mode:"add"},1));
 });
+
+test("placements reopen at non-binary sample spacing",()=>{
+ const w=new TerrainWorld(.7);w.begin("scatter",3.5,settings,undefined,scatter);w.dab([0,0,0]);w.finish(true);assert.ok(w.diagnostics.placed>0);const saved=w.snapshot();assert.deepEqual(TerrainWorld.restore(JSON.parse(JSON.stringify(saved))).snapshot(),saved);
+});

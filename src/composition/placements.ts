@@ -1,6 +1,6 @@
 import {assert,MIN,MAX,key,sampleGradient,type Vec3,type Sampler,type BrushSettings} from "../terrain/field.ts";
 import {contextInfluence,inclination} from "./spatial-context.ts";
-import {patternInfluence,smoothstep} from "./spatial-pattern.ts";
+import {latticeHash,patternInfluence,smoothstep} from "./spatial-pattern.ts";
 // A local qualification marker is deliberately not a published Atlas asset.
 export const MAX_PLACEMENTS=1024;
 export type Placement=Readonly<{id:string;definition:"diagnostic-marker/1";position:Vec3}>;
@@ -10,11 +10,7 @@ export type PlacementPatch=Map<string,Edit>;
 const distance=(a:Vec3,b:Vec3)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const lerp=(a:number,b:number,t:number)=>a+(b-a)*t;
 const idFor=(x:number,y:number,z:number)=>"marker:"+key([x,y,z]);
-function random(x:number,y:number,z:number,seed:number){
- let h=(Math.imul(x,0x9e3779b1)^Math.imul(y,0x85ebca77)^Math.imul(z,0xc2b2ae3d)^seed)>>>0;
- h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);
- return ((h^(h>>>16))>>>0)/4294967296;
-}
+const random=(x:number,y:number,z:number,seed:number)=>latticeHash(x,y,z,seed)/4294967296;
 export function validateScatter(p:Scatter){
  assert(p&&typeof p==="object"&&!Array.isArray(p)&&Object.keys(p).length===3&&["place","remove"].includes(p.operation)&&Number.isFinite(p.density)&&p.density>=0&&p.density<=1&&Number.isFinite(p.spacing_m)&&p.spacing_m>=.5&&p.spacing_m<=8,"Invalid scatter settings");
 }
@@ -24,7 +20,7 @@ function valid(p:Placement,spacing:number){
  if(!p||typeof p!=="object"||Object.keys(p).length!==3||p.definition!=="diagnostic-marker/1"||typeof p.id!=="string"||!Array.isArray(p.position)||p.position.length!==3||!p.position.every((v,i)=>Number.isFinite(v)&&v>MIN[i]*spacing&&v<MAX[i]*spacing))return false;
  const [x,y,z]=p.position.map(v=>v/spacing);
  const match=/^marker:(-?\d+),(-?\d+),(-?\d+)$/.exec(p.id);
- return !!match&&Number(match[1])===x&&Number(match[3])===z&&Number(match[2])<=y+1e-10&&y<=Number(match[2])+1+1e-10&&p.id===idFor(Number(match[1]),Number(match[2]),Number(match[3]));
+ return !!match&&Math.abs(Number(match[1])-x)<1e-10&&Math.abs(Number(match[3])-z)<1e-10&&Number(match[2])<=y+1e-10&&y<=Number(match[2])+1+1e-10&&p.id===idFor(Number(match[1]),Number(match[2]),Number(match[3]));
 }
 export class Placements{
  #entries=new Map<string,Placement>();
