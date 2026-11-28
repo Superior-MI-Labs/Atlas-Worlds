@@ -10,3 +10,6 @@ Run `python3 scripts/setup_engine.py` to check out the exact public dependency. 
 
 ## Status
 Prototype: native smi-hex-prefab/1 import/export, local assembly session, pinned static Atlas sprite placement, multi-cell terrain commands and bounded native world reopen. Publication into the Atlas catalog, nested assemblies, rich material payloads, arbitrary geometry, navigation and AI service integration are not yet implemented. Export files are not automatically published content.
+
+## Independent terrain experiment
+[Terrain laboratory](https://superior-mi-labs.github.io/Atlas-Worlds/terrain.html) tests sparse scalar volumes, continuous region overlap and add/carve brushes. It is separate from the native hex assembly prototype; no new production save format or Atlas texture integration yet.

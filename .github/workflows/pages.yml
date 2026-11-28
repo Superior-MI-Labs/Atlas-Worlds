@@ -22,7 +22,7 @@ jobs:
           node-version: '22'
       - run: python3 scripts/setup_engine.py
       - run: node --test tests/*.test.mjs
-      - run: node --check app/main.mjs
+      - run: node --check app/main.mjs && node --check app/terrain-lab.mjs
       - run: python3 -m pip install playwright && python3 -m playwright install --with-deps chromium
       - name: Browser and actual Atlas dependency roundtrip
         timeout-minutes: 12
@@ -34,6 +34,7 @@ jobs:
           curl -fsS http://127.0.0.1:8000/index.html >/dev/null
           python3 tests/browser.py
           python3 tests/browser_atlas.py
+          python3 tests/browser_terrain.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -46,7 +47,7 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           mkdir -p _site/engine
-          cp index.html engine-lock.json _site/
+          cp index.html terrain.html engine-lock.json _site/
           cp -r app _site/
           cp engine/index.html _site/engine/
           cp -r engine/src engine/examples engine/vendor _site/engine/
