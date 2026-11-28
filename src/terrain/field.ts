@@ -23,11 +23,11 @@ export function sampleGradient(sample:(p:Vec3)=>number,p:Vec3,spacing:number):Ve
 }
 export interface Sampler {readonly spacing:number; sample(p:Vec3):number;}
 export type SculptMode="add"|"carve"|"smooth"|"flatten";
-export type BrushMode=SculptMode|"paint";
+export type BrushMode=SculptMode|"paint"|"scatter";
 export type BrushSettings=Readonly<{strength:number;falloff:number;pattern?:SpatialPattern;context?:ContextMask}>;
 export const DEFAULT_BRUSH:BrushSettings=Object.freeze({strength:1,falloff:0});
 export function validateBrush(spacing:number,radius:number,mode:BrushMode,settings:BrushSettings){
- assert(Number.isFinite(radius)&&radius>=spacing&&radius<=8*spacing&&["add","carve","smooth","flatten","paint"].includes(mode),"Invalid brush");
+ assert(Number.isFinite(radius)&&radius>=spacing&&radius<=8*spacing&&["add","carve","smooth","flatten","paint","scatter"].includes(mode),"Invalid brush");
  assert(Number.isFinite(settings.strength)&&settings.strength>0&&settings.strength<=1&&Number.isFinite(settings.falloff)&&settings.falloff>=0&&settings.falloff<=1,"Invalid brush settings");
  if(settings.context!==undefined)validateContext(settings.context);
  if(settings.pattern!==undefined){validatePattern(settings.pattern);assert(settings.pattern.scale_m>=2*spacing,"Spatial pattern scale below sample resolution");}

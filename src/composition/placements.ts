@@ -1,0 +1,77 @@
+import {assert,MIN,MAX,key,sampleGradient,type Vec3,type Sampler,type BrushSettings} from "../terrain/field.ts";
+import {contextInfluence,inclination} from "./spatial-context.ts";
+import {patternInfluence,smoothstep} from "./spatial-pattern.ts";
+// A local qualification marker is deliberately not a published Atlas asset.
+export const MAX_PLACEMENTS=1024;
+export type Placement=Readonly<{id:string;definition:"diagnostic-marker/1";position:Vec3}>;
+export type Scatter=Readonly<{operation:"place"|"remove";density:number;spacing_m:number}>;
+type Edit={before:Placement|null;after:Placement|null};
+export type PlacementPatch=Map<string,Edit>;
+const distance=(a:Vec3,b:Vec3)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+const lerp=(a:number,b:number,t:number)=>a+(b-a)*t;
+const idFor=(x:number,y:number,z:number)=>"marker:"+key([x,y,z]);
+function random(x:number,y:number,z:number,seed:number){
+ let h=(Math.imul(x,0x9e3779b1)^Math.imul(y,0x85ebca77)^Math.imul(z,0xc2b2ae3d)^seed)>>>0;
+ h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);
+ return ((h^(h>>>16))>>>0)/4294967296;
+}
+export function validateScatter(p:Scatter){
+ assert(p&&typeof p==="object"&&!Array.isArray(p)&&Object.keys(p).length===3&&["place","remove"].includes(p.operation)&&Number.isFinite(p.density)&&p.density>=0&&p.density<=1&&Number.isFinite(p.spacing_m)&&p.spacing_m>=.5&&p.spacing_m<=8,"Invalid scatter settings");
+}
+function copy(p:Placement):Placement{return Object.freeze({...p,position:Object.freeze([...p.position] as [number,number,number])});}
+const same=(a:Placement|null,b:Placement|null)=>a===b||!!a&&!!b&&a.id===b.id&&a.definition===b.definition&&a.position.every((v,i)=>v===b.position[i]);
+function valid(p:Placement,spacing:number){
+ if(!p||typeof p!=="object"||Object.keys(p).length!==3||p.definition!=="diagnostic-marker/1"||typeof p.id!=="string"||!Array.isArray(p.position)||p.position.length!==3||!p.position.every((v,i)=>Number.isFinite(v)&&v>MIN[i]*spacing&&v<MAX[i]*spacing))return false;
+ const [x,y,z]=p.position.map(v=>v/spacing);
+ const match=/^marker:(-?\d+),(-?\d+),(-?\d+)$/.exec(p.id);
+ return !!match&&Number(match[1])===x&&Number(match[3])===z&&Number(match[2])<=y+1e-10&&y<=Number(match[2])+1+1e-10&&p.id===idFor(Number(match[1]),Number(match[2]),Number(match[3]));
+}
+export class Placements{
+ #entries=new Map<string,Placement>();
+ get count(){return this.#entries.size;}
+ list(patch?:PlacementPatch){const out=new Map(this.#entries);if(patch)for(const [id,e] of patch)e.after?out.set(id,e.after):out.delete(id);return [...out.values()].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);}
+ dab(patch:PlacementPatch,field:Sampler,center:Vec3,radius:number,settings:BrushSettings,scatter:Scatter){
+  const entries=new Map(this.list(patch).map(p=>[p.id,p]));
+  const set=(id:string,after:Placement|null)=>{const before=this.#entries.get(id)??null;if(same(before,after))patch.delete(id);else patch.set(id,{before,after});if(after)entries.set(id,after);else entries.delete(id);};
+  const s=field.spacing,seed=settings.pattern?.seed??0;
+  if(scatter.operation==="remove"){
+   for(const p of entries.values())if(distance(p.position,center)<=radius)set(p.id,null);
+   return;
+  }
+  if(scatter.density===0||entries.size>=MAX_PLACEMENTS)return;
+  // Global vertical lattice edges, not render triangles. Multiple upward
+  // crossings can represent cave floors and terraces. Stable IDs prevent piling.
+  const lo=center.map((v,i)=>Math.max(MIN[i]+1,Math.floor((v-radius)/s)));
+  const hi=center.map((v,i)=>Math.min(MAX[i]-1,Math.ceil((v+radius)/s)));
+  for(let x=lo[0];x<=hi[0];x++)for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++){
+   const a:Vec3=[x,y,z],b:Vec3=[x,y+1,z],va=field.sample(a),vb=field.sample(b);
+   if(va>=0||vb<0)continue;
+   const t=va/(va-vb),position:Vec3=[x*s,(y+t)*s,z*s],d=distance(position,center),id=idFor(x,y,z);
+   if(d>radius||entries.has(id)||entries.size>=MAX_PLACEMENTS)continue;
+   const ga=sampleGradient(p=>field.sample(p),a,s),gb=sampleGradient(p=>field.sample(p),b,s);
+   const angle=inclination([lerp(ga[0],gb[0],t),lerp(ga[1],gb[1],t),lerp(ga[2],gb[2],t)]);
+   if(angle===undefined||angle>=90)continue;
+   const mask=contextInfluence(settings.context,{elevation_m:position[1],inclination_deg:angle})??0;
+   const chance=scatter.density*settings.strength*(1-settings.falloff*smoothstep(d/radius))*mask*patternInfluence(settings.pattern,position);
+   if(random(x,y,z,seed)>=chance||[...entries.values()].some(p=>distance(p.position,position)<scatter.spacing_m))continue;
+   set(id,copy({id,definition:"diagnostic-marker/1",position}));
+  }
+ }
+ validate(patch:PlacementPatch,spacing:number,reverse=false){
+  let count=this.count;
+  for(const [id,e] of patch){const before=reverse?e.after:e.before,after=reverse?e.before:e.after;
+   assert((!before||valid(before,spacing)&&before.id===id)&&(!after||valid(after,spacing)&&after.id===id)&&same(this.#entries.get(id)??null,before),"Stale or invalid placement");
+   count+=Number(!!after)-Number(!!before);
+  }assert(count>=0&&count<=MAX_PLACEMENTS,"Placement quota exceeded");
+ }
+ apply(patch:PlacementPatch,spacing:number,reverse=false){
+  this.validate(patch,spacing,reverse);
+  for(const [id,e] of patch){const p=reverse?e.before:e.after;if(p)this.#entries.set(id,copy(p));else this.#entries.delete(id);}
+ }
+ static restore(raw:unknown,spacing:number){
+  assert(Array.isArray(raw)&&raw.length>0&&raw.length<=MAX_PLACEMENTS,"Invalid placement records");
+  const result=new Placements(),patch:PlacementPatch=new Map();
+  for(const p of raw){assert(valid(p,spacing)&&!patch.has(p.id),"Invalid or duplicate placement");patch.set(p.id,{before:null,after:p});}
+  result.apply(patch,spacing);return result;
+ }
+}
