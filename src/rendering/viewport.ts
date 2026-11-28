@@ -2,7 +2,7 @@ import * as THREE from "three";
 import {key,DEFAULT_DOMAIN,type WorldDomain,type Vec3,type BrushMode} from "../terrain/field.ts";
 import {MAX_PLACEMENTS,type Placement} from "../composition/placements.ts";
 import type {MeshData} from "../terrain/mesh.ts";
-export type ViewMode="shaded"|"flat"|"wireframe"|"solid"|"overlay";
+export type ViewMode="shaded"|"flat"|"wireframe"|"solid"|"overlay"|"mask"|"weights";
 const ISO=Math.atan(1/Math.sqrt(2)),DEG=Math.PI/180;
 export class Viewport{
  readonly renderer:THREE.WebGLRenderer;
@@ -62,7 +62,7 @@ export class Viewport{
   if(old){this.#scene.remove(old);old.geometry.dispose();this.#meshes.delete(k);}
   if(!data.positions.length)return;
   const g=new THREE.BufferGeometry();
-  g.setAttribute("position",new THREE.BufferAttribute(data.positions,3));g.setAttribute("color",new THREE.BufferAttribute(data.colors,3));
+  g.setAttribute("position",new THREE.BufferAttribute(data.positions,3));g.setAttribute("surfaceColor",new THREE.BufferAttribute(data.colors,3));g.setAttribute("maskColor",new THREE.BufferAttribute(data.maskColors,3));g.setAttribute("weightColor",new THREE.BufferAttribute(data.weightColors,3));g.setAttribute("color",g.getAttribute("surfaceColor"));
   g.setAttribute("normal",new THREE.BufferAttribute(data.normals,3));g.computeBoundingSphere();
   const mesh=new THREE.Mesh(g,this.#materials.shaded);const wire=new THREE.Mesh(g,this.#wireOverlay);wire.renderOrder=1;mesh.add(wire);this.#meshes.set(k,mesh);this.#scene.add(mesh);this.#applyView(mesh);
  }
@@ -77,14 +77,14 @@ export class Viewport{
  brush(point:Vec3|null,radius:number,mode:BrushMode){
   this.#brush.visible=point!==null;if(!point)return;
   this.#brush.position.set(...point);this.#brush.quaternion.copy(this.#camera.quaternion);this.#brush.scale.setScalar(radius);
-  (this.#brush.material as THREE.MeshBasicMaterial).color.set({add:0x9af6d9,carve:0xffa58f,smooth:0xb3c9ff,flatten:0xf1d19c,paint:0xc2a4ff,scatter:0xe9a64a}[mode]);
+  (this.#brush.material as THREE.MeshBasicMaterial).color.set({add:0x9af6d9,carve:0xffa58f,smooth:0xb3c9ff,flatten:0xf1d19c,paint:0xc2a4ff,scatter:0xe9a64a,grab:0xffe6a3,mask:0xe898dd,unmask:0xbad7df,inflate:0x9af6d9,deflate:0xffa58f,trim:0xf1d19c,pinch:0xc2a4ff,roughen:0xf0b77e}[mode]);
  }
- #applyView(mesh:THREE.Mesh<THREE.BufferGeometry,THREE.Material>){mesh.material=this.#materials[this.#viewMode==="overlay"?"shaded":this.#viewMode];mesh.children[0].visible=this.#viewMode==="overlay";}
+ #applyView(mesh:THREE.Mesh<THREE.BufferGeometry,THREE.Material>){mesh.material=this.#materials[this.#viewMode==="overlay"?"shaded":this.#viewMode==="mask"||this.#viewMode==="weights"?"solid":this.#viewMode];mesh.geometry.setAttribute("color",mesh.geometry.getAttribute(this.#viewMode==="mask"?"maskColor":this.#viewMode==="weights"?"weightColor":"surfaceColor"));mesh.children[0].visible=this.#viewMode==="overlay";}
  setMode(mode:ViewMode){this.#viewMode=mode;for(const m of this.#meshes.values())this.#applyView(m);this.canvas.dataset.viewMode=mode;this.draw();}
  showBounds(show:boolean){this.#showBounds=show;this.#bounds.visible=show;this.draw();}
  setDomain(domain:WorldDomain){
   this.#domain=domain;for(const m of this.#meshes.values()){this.#scene.remove(m);m.geometry.dispose();}this.#meshes.clear();
-  this.#bounds.box.set(new THREE.Vector3(...domain.min.map(v=>v*domain.spacing)),new THREE.Vector3(...domain.max.map(v=>v*domain.spacing)));this.#bounds.visible=this.#showBounds;
+  this.#bounds.box.set(new THREE.Vector3().fromArray(domain.min.map(v=>v*domain.spacing)),new THREE.Vector3().fromArray(domain.max.map(v=>v*domain.spacing)));this.#bounds.visible=this.#showBounds;
   this.reset();
  }
  get rotating(){return this.#animation!==null;}

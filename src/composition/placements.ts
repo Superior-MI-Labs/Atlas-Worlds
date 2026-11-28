@@ -1,4 +1,4 @@
-import {assert,key,type WorldDomain,sampleGradient,type Vec3,type Sampler,type BrushSettings} from "../terrain/field.ts";
+import {assert,key,type WorldDomain,interpolateSample,sampleGradient,type Vec3,type Sampler,type BrushSettings} from "../terrain/field.ts";
 import {contextInfluence,inclination} from "./spatial-context.ts";
 import {latticeHash,patternInfluence,smoothstep} from "./spatial-pattern.ts";
 // A local qualification marker is deliberately not a published Atlas asset.
@@ -32,7 +32,7 @@ export class Placements{
   const set=(id:string,after:Placement|null)=>{const before=this.#entries.get(id)??null;if(same(before,after))patch.delete(id);else patch.set(id,{before,after});if(after)entries.set(id,after);else entries.delete(id);};
   const s=field.spacing,seed=settings.pattern?.seed??0;
   if(scatter.operation==="remove"){
-   for(const p of entries.values())if(distance(p.position,center)<=radius)set(p.id,null);
+   for(const p of entries.values())if(distance(p.position,center)<=radius&&(!field.protectionSample||interpolateSample(field,p.position,q=>field.protectionSample!(q))===0))set(p.id,null);
    return;
   }
   if(scatter.density===0||entries.size>=MAX_PLACEMENTS)return;
@@ -49,7 +49,8 @@ export class Placements{
    const angle=inclination([lerp(ga[0],gb[0],t),lerp(ga[1],gb[1],t),lerp(ga[2],gb[2],t)]);
    if(angle===undefined||angle>=90)continue;
    const mask=contextInfluence(settings.context,{elevation_m:position[2],inclination_deg:angle})??0;
-   const chance=scatter.density*settings.strength*(1-settings.falloff*smoothstep(d/radius))*mask*patternInfluence(settings.pattern,position);
+   const protection=lerp(field.protectionSample?.(a)??0,field.protectionSample?.(b)??0,t);
+   const chance=(1-protection)*scatter.density*settings.strength*(1-settings.falloff*smoothstep(d/radius))*mask*patternInfluence(settings.pattern,position);
    if(random(x,y,z,seed)>=chance||[...entries.values()].some(p=>distance(p.position,position)<scatter.spacing_m))continue;
    set(id,copy({id,definition:"diagnostic-marker/1",position}));
   }

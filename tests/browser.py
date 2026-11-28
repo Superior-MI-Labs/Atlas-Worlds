@@ -99,7 +99,7 @@ with sync_playwright() as p:
     page.locator("#topView").click();page.wait_for_function("document.querySelector('#view').dataset.rotating==='false'")
     assert abs(float(canvas.get_attribute("data-pitch"))-90)<.01
     triangles=stats.get_attribute("data-triangles")
-    for mode in ["flat","wireframe","solid","overlay","shaded"]:
+    for mode in ["flat","wireframe","solid","overlay","mask","weights","shaded"]:
         page.locator("#viewMode").select_option(mode);assert canvas.get_attribute("data-view-mode")==mode
         assert stats.get_attribute("data-triangles")==triangles
     page.locator("#home").click()
@@ -111,6 +111,15 @@ with sync_playwright() as p:
     page.locator("#showBounds").check()
     with page.expect_download() as d:page.locator("#save").click()
     workspace=json.loads(Path(d.value.path()).read_text());assert workspace["dimensions_m"]==[32,32,16] and workspace["spacing"]==2 and workspace["axes"]=="xyz-z-up"
+    page.locator('[data-mode="mask"]').click();page.locator("#strength").fill("100");page.locator("#falloff").fill("0")
+    page.mouse.click(x,y);assert int(stats.get_attribute("data-masked"))>0
+    page.locator("#viewMode").select_option("mask");page.locator("#clearMask").click();assert stats.get_attribute("data-masked")=="0"
+    page.locator("#undo").click();assert int(stats.get_attribute("data-masked"))>0
+    page.locator("#redo").click();assert stats.get_attribute("data-masked")=="0"
+    page.locator("#dynamicBrush").click();page.locator("#dynamicMode").select_option("inflate")
+    page.locator("#paintAlong").check();page.locator("#paintMode").select_option("mix");page.mouse.click(x,y)
+    assert int(stats.get_attribute("data-edited"))>0 and int(stats.get_attribute("data-painted"))>0
+    page.locator("#viewMode").select_option("shaded")
     page.screenshot(path="/tmp/atlas-worlds-foundation.png")
     page.set_viewport_size({"width":390,"height":844})
     page.wait_for_function("document.querySelector('#view').clientWidth>300")

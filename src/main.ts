@@ -13,19 +13,22 @@ const status=byId("status"),stats=byId("stats"),strength=byId<HTMLInputElement>(
 const patternAmount=byId<HTMLInputElement>("patternAmount"),patternScale=byId<HTMLInputElement>("patternScale"),patternSeed=byId<HTMLInputElement>("patternSeed");
 const elevationMode=byId<HTMLSelectElement>("elevationMode"),elevation=byId<HTMLInputElement>("elevation"),elevationFeather=byId<HTMLInputElement>("elevationFeather"),maxInclination=byId<HTMLInputElement>("maxInclination");
 const paintMode=byId<HTMLSelectElement>("paintMode"),balance=byId<HTMLInputElement>("paintBalance"),transition=byId<HTMLInputElement>("paintTransition"),couple=byId<HTMLInputElement>("paintAlong");
-const paintSettings=():Paint|undefined=>mode==="paint"||couple.checked?{mode:paintMode.value as Paint["mode"],balance:Number(balance.value)/100,transition:Number(transition.value)/100}:undefined;
+const paintSettings=():Paint|undefined=>mode==="paint"||dynamic&&couple.checked&&!["grab","mask","unmask"].includes(mode)?{mode:paintMode.value as Paint["mode"],balance:Number(balance.value)/100,transition:Number(transition.value)/100}:undefined;
 const brushName=byId<HTMLInputElement>("brushName"),brushFile=byId<HTMLInputElement>("brushFile");
 const scatterOp=byId<HTMLSelectElement>("scatterOp"),density=byId<HTMLInputElement>("scatterDensity"),spacing=byId<HTMLInputElement>("scatterSpacing");
 const scatterSettings=():Scatter|undefined=>mode==="scatter"?{operation:scatterOp.value as Scatter["operation"],density:Number(density.value)/100,spacing_m:Number(spacing.value)}:undefined;
 let loading=false;
 let world=new TerrainWorld(),view:Viewport;
+let dynamic=false;
+const dynamicMode=byId<HTMLSelectElement>("dynamicMode");
+let grabStart:{point:Vec3;x:number;y:number}|null=null;
 let mode:BrushMode="add",pointer:number|null=null,pan:{id:number;x:number;y:number;orbit:boolean}|null=null,hover:Vec3|null=null;
 const worldX=byId<HTMLInputElement>("worldX"),worldY=byId<HTMLInputElement>("worldY"),worldZ=byId<HTMLInputElement>("worldZ"),worldSpacing=byId<HTMLInputElement>("worldSpacing"),viewMode=byId<HTMLSelectElement>("viewMode"),boundsToggle=byId<HTMLInputElement>("showBounds");
-const dirty=()=>!!(world.diagnostics.edited||world.diagnostics.painted||world.diagnostics.placed);
+const dirty=()=>!!(world.diagnostics.edited||world.diagnostics.painted||world.diagnostics.placed||world.diagnostics.masked);
 const radius=()=>Number(radiusInput.value);
 const settings=()=>({strength:Number(strength.value)/100,falloff:Number(falloff.value)/100,pattern:{kind:"value-noise/1" as const,seed:Number(patternSeed.value),scale_m:Number(patternScale.value),amount:Number(patternAmount.value)/100},context:{elevation_m:elevationMode.value==="all"?undefined:{...(elevationMode.value==="above"?{min:Number(elevation.value)}:{max:Number(elevation.value)}),feather:Number(elevationFeather.value)},inclination_deg:Number(maxInclination.value)===180?undefined:{max:Number(maxInclination.value),feather:0}}});
 function currentPreset(){
- const paint=paintSettings(),scatter=scatterSettings();return parseBrushPreset({schema:scatter?"atlas-worlds-brush/2":"atlas-worlds-brush/1",name:brushName.value.trim(),mode,radius_m:radius(),settings:settings(),...(paint?{paint,palette:"diagnostic/1"}:{}),...(scatter?{scatter}:{})},world.spacing);
+ const paint=paintSettings(),scatter=scatterSettings();return parseBrushPreset({schema:"atlas-worlds-brush/3",tool:dynamic?"dynamic":"builder",name:brushName.value.trim(),mode,radius_m:radius(),settings:settings(),...(paint?{paint,palette:"diagnostic/1"}:{}),...(scatter?{scatter}:{})},world.spacing);
 }
 function applyPreset(p:BrushPreset){
  const c=p.settings.context,e=c?.elevation_m,i=c?.inclination_deg;
@@ -38,7 +41,7 @@ function applyPreset(p:BrushPreset){
   [paintMode,p.paint?.mode??"mix"],[balance,(p.paint?.balance??.5)*100],[transition,(p.paint?.transition??.3)*100],[scatterOp,p.scatter?.operation??"place"],[density,(p.scatter?.density??.65)*100],[spacing,p.scatter?.spacing_m??2]];
  for(const [el,v] of rows){const probe=el.cloneNode(true) as HTMLInputElement|HTMLSelectElement;probe.value=String(v);if(typeof v==="number"?Math.abs(Number(probe.value)-v)>1e-8:probe.value!==v)throw Error("Unsupported editor value: "+el.id);}
  for(const [el,v] of rows)el.value=String(v);
- mode=p.mode;couple.checked=!!p.paint&&mode!=="paint";brushName.value=p.name;brushLabels();render();
+ mode=p.mode;dynamic=p.tool==="dynamic"||p.tool===undefined&&!!p.paint&&mode!=="paint";dynamicMode.value=mode;couple.checked=!!p.paint&&mode!=="paint";brushName.value=p.name;brushLabels();render();
 }
 function downloadJson(value:unknown,filename:string){const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("strengthValue").textContent=strength.value+"%";byId("falloffValue").textContent=falloff.value+"%";byId("patternAmountValue").textContent=patternAmount.value+"%";byId("patternScaleValue").textContent=patternScale.value+" m";byId("patternSeedValue").textContent=patternSeed.value;byId("elevationValue").textContent=elevation.value+" m";byId("elevationFeatherValue").textContent=elevationFeather.value+" m";byId("maxInclinationValue").textContent=maxInclination.value==="180"?"Any":maxInclination.value+"°";byId("paintBalanceValue").textContent=balance.value+"%";byId("paintTransitionValue").textContent=transition.value+"%";byId("scatterDensityValue").textContent=density.value+"%";byId("scatterSpacingValue").textContent=spacing.value+" m";}
@@ -46,25 +49,25 @@ function remesh(origins:Iterable<Vec3>){for(const o of origins)view.replace(o,me
 function sync(){
  const d=world.diagnostics;
  stats.dataset.triangles=String(view.triangles);stats.dataset.axes="xyz-z-up";
- stats.textContent=`${view.triangles.toLocaleString()} triangles · ${view.meshCount} active mesh blocks · ${d.edited.toLocaleString()} edited samples · ${d.painted.toLocaleString()} painted samples · ${d.placed} placements`;
+ stats.textContent=`${view.triangles.toLocaleString()} triangles · ${view.meshCount} active mesh blocks · ${d.edited.toLocaleString()} edited samples · ${d.painted.toLocaleString()} painted samples · ${d.placed} placements · ${d.masked} masked samples`;
  for(const [k,v] of Object.entries(d))stats.dataset[k]=String(v);
  const locked=world.active||loading;
  for(const el of [worldX,worldY,worldZ,worldSpacing,button("newWorld"),viewMode,boundsToggle,button("left"),button("right"),button("tiltUp"),button("tiltDown"),button("topView"),button("home")])el.disabled=locked;
  button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
- button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked;scatterOp.disabled=locked;density.disabled=locked;spacing.disabled=locked;brushName.disabled=locked;button("saveBrush").disabled=locked;button("openBrush").disabled=locked;
- for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(b.dataset.mode===mode));}
+ button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked||!dynamic||["grab","mask","unmask","paint"].includes(mode);dynamicMode.disabled=locked||!dynamic;button("dynamicBrush").disabled=locked;button("dynamicBrush").setAttribute("aria-pressed",String(dynamic));button("clearMask").disabled=locked||!d.masked;scatterOp.disabled=locked;density.disabled=locked;spacing.disabled=locked;brushName.disabled=locked;button("saveBrush").disabled=locked;button("openBrush").disabled=locked;
+ for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(!dynamic&&b.dataset.mode===mode));}
 }
 function render(){view.brush(hover,radius(),mode);view.draw();sync();}
 function dab(p:Vec3|null){if(!p){world.breakStroke();return;}remesh(world.dab(p));status.textContent="Preview · release to keep your stroke";}
 function finish(commit:boolean){
  if(!world.active)return;
- remesh(world.finish(commit));pointer=null;hover=null;
+ remesh(world.finish(commit));pointer=null;grabStart=null;hover=null;
  status.textContent=commit?"Stroke applied":"Stroke canceled";render();
 }
 function replay(back:boolean){if(world.active||loading)return;remesh(world.replay(back));hover=null;status.textContent=back?"Undid stroke":"Redid stroke";render();}
 function navigate(fn:()=>void){if(world.active||pan||loading)return;fn();hover=null;render();}
 function replaceWorld(next:TerrainWorld){
- world=next;hover=null;pan=null;pointer=null;view.setDomain(world.domain);
+ world=next;hover=null;pan=null;pointer=null;grabStart=null;view.setDomain(world.domain);
  [worldX.value,worldY.value,worldZ.value]=world.domain.dimensions_m.map(String);worldSpacing.value=String(world.spacing);
  byId("dimensions").textContent=world.domain.dimensions_m.map(v=>v.toFixed(2).replace(/\.?0+$/,"")).join(" × ")+" m (X/Y/Z)";
  elevation.min=String(Math.min(-16,world.domain.min[2]*world.spacing));elevation.max=String(Math.max(48,world.domain.max[2]*world.spacing));
@@ -109,20 +112,23 @@ function bind(){
  button("left").onclick=()=>navigate(()=>view.rotate(-Math.PI/12));button("right").onclick=()=>navigate(()=>view.rotate(Math.PI/12));button("home").onclick=()=>navigate(()=>view.reset());
  button("tiltUp").onclick=()=>navigate(()=>view.tilt(Math.PI/12));button("tiltDown").onclick=()=>navigate(()=>view.tilt(-Math.PI/12));button("topView").onclick=()=>navigate(()=>view.top());
  viewMode.onchange=()=>navigate(()=>view.setMode(viewMode.value as ViewMode));boundsToggle.onchange=()=>navigate(()=>view.showBounds(boundsToggle.checked));
- for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;mode=b.dataset.mode as BrushMode;status.textContent={add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts",paint:"Paint diagnostic material weights",scatter:"Place or remove diagnostic markers"}[mode]+" · paint directly on the landscape";render();};
+ button("clearMask").onclick=()=>{if(world.active||loading)return;remesh(world.clearProtection());status.textContent="Protection cleared";render();};
+ button("dynamicBrush").onclick=()=>{if(world.active||loading)return;dynamic=true;mode=dynamicMode.value as BrushMode;status.textContent="Dynamic Brush · configure operations and paint";render();};
+ dynamicMode.onchange=()=>{if(!dynamic||world.active||loading)return;mode=dynamicMode.value as BrushMode;render();};
+ for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;dynamic=false;mode=b.dataset.mode as BrushMode;status.textContent={add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts",paint:"Paint diagnostic material weights",scatter:"Place or remove diagnostic markers",grab:"Drag terrain from a fixed anchor",mask:"Paint protected terrain",unmask:"Remove protection",inflate:"Expand local terrain surfaces",deflate:"Contract local terrain surfaces",trim:"Trim above the starting height",pinch:"Narrow terrain features",roughen:"Add terrain variation"}[mode]+" · paint directly on the landscape";render();};
  for(const input of [radiusInput,strength,falloff,patternAmount,patternScale,patternSeed,elevationMode,elevation,elevationFeather,maxInclination,paintMode,balance,transition,couple,scatterOp,density,spacing])input.oninput=()=>{brushLabels();render();};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.onpointerdown=e=>{
   if(pointer!==null||pan||loading)return;canvas.focus({preventScroll:true});
   if(e.button===1||e.button===2){e.preventDefault();pan={id:e.pointerId,x:e.clientX,y:e.clientY,orbit:e.shiftKey};canvas.setPointerCapture(e.pointerId);return;}
   if(e.button!==0)return;hover=view.pick(e.clientX,e.clientY);if(!hover)return;
-  pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);world.begin(mode,radius(),settings(),paintSettings(),scatterSettings());dab(hover);render();
+  pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);if(mode==="grab")grabStart={point:hover,x:e.clientX,y:e.clientY};world.begin(mode,radius(),settings(),paintSettings(),scatterSettings());dab(hover);render();
  };
  canvas.onpointermove=e=>{
   if(loading)return;
   if(pan){if(pan.id===e.pointerId){if(pan.orbit)view.orbit(e.clientX-pan.x,e.clientY-pan.y);else view.pan(e.clientX-pan.x,e.clientY-pan.y);pan.x=e.clientX;pan.y=e.clientY;hover=null;render();}return;}
   if(pointer!==null&&pointer!==e.pointerId)return;
-  hover=view.pick(e.clientX,e.clientY);if(world.active)dab(hover);render();
+  hover=grabStart?view.dragPoint(grabStart.point,e.clientX-grabStart.x,e.clientY-grabStart.y):view.pick(e.clientX,e.clientY);if(world.active)dab(hover);render();
  };
  canvas.onpointerup=e=>{if(pointer===e.pointerId)finish(true);if(pan?.id===e.pointerId)pan=null;};
  canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(pointer===e.pointerId)finish(false);if(pan?.id===e.pointerId)pan=null;};

@@ -11,3 +11,5 @@ input[type=range]{margin:5px 0 14px} @media(max-width:740px){.tools button{min-h
 #scatterOp{width:100%;margin:5px 0 14px;padding:6px;border:1px solid #455862;background:#22343f;color:inherit;border-radius:6px}
 
 .viewbar{flex-wrap:wrap}.viewbar select,.dimensions input{font:inherit;color:inherit;background:#22343f;border:1px solid #455862;border-radius:6px;padding:5px}.dimensions{display:grid;gap:6px;margin:10px 0}.dimensions label{align-items:center;gap:8px}.dimensions input{width:85px}.viewbar button{padding:5px 8px}#showBounds{accent-color:#83cdbb}
+
+#dynamicMode{width:100%;margin:5px 0 12px;padding:6px;border:1px solid #455862;background:#22343f;color:inherit;border-radius:6px}#dynamicBrush{width:100%;margin-bottom:10px}#clearMask{width:100%}.tools button{min-height:42px}
