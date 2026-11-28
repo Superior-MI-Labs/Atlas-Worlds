@@ -1,4 +1,4 @@
-import {World} from "../engine/src/core.mjs";
+import {World,chunkOf} from "../engine/src/core.mjs";
 import {uniformShape,hasVolume} from "../engine/src/geometry.mjs";
 import {validatePrefab,capturePrefab,planPrefab} from "../engine/src/prefabs.mjs";
 import {makeEditPlan,applyEditPlan,cellShape,CellEditHistory} from "../engine/src/editor.mjs";
@@ -37,10 +37,16 @@ export function captureAssembly(world,addresses,anchor,{id,name}){
  for(const a of addresses){const c=world.get(...a);check(within(a)&&c&&hasVolume(c.shape),"Select known solid cells");check(!components(c)&&!world.effects().some(e=>key(e.address)===key(a)),"Capture cannot preserve components or effects yet");}
  return validateAssembly(capturePrefab(world,addresses,anchor,{id,name,includeObjects:true}));
 }
-export function proposeTerrain(world,address,height,material){
+export function proposeTerrainSelection(world,addresses,height,material){
  check([0,1,2].includes(height)&&["soil","stone","sand"].includes(material),"Invalid terrain request");
- const c=protect(world,address),value=cellShape(c,uniformShape(height),material);if(height)value.material=material;return makeEditPlan(world,[{address,value}],"Terrain edit");
+ check(Array.isArray(addresses)&&addresses.length>0&&addresses.length<=DOMAIN.length&&addresses.every(within),"Invalid terrain selection");
+ const unique=new Map(addresses.map(a=>[key(a),a]));
+ const edits=[...unique.values()].map(address=>{
+  const c=protect(world,address),value=cellShape(c,uniformShape(height),material);if(height)value.material=material;return {address,value};
+ });
+ return makeEditPlan(world,edits,"Terrain edit");
 }
+export function proposeTerrain(world,address,height,material){return proposeTerrainSelection(world,[address],height,material);}
 export function proposeObject(world,address,binding,id){
  const c=world.get(...address);check(within(address)&&c&&!occupied(world,address)&&!components(c),"Object target unavailable");
  const value=validateEntity({id,address,anchor:"surface",visual:checkBinding(binding)});
@@ -61,3 +67,33 @@ export function applyProposal(world,history,plan){
  return applyEditPlan(world,history,plan);
 }
 export const newHistory=world=>new CellEditHistory(world);
+
+// Reopen only the native, bounded workbench profile. Reject unsupported
+// geometry/state instead of loading a partially visible or lossy world.
+export function restoreScene(raw){
+ const config=raw?.world,g=config?.grid;
+ check(raw?.schema==="smi-hex-save/1"&&config?.schema==="smi-hex-world/1"&&config.id==="atlas-worlds-workbench","Not an Atlas Worlds workbench save");
+ check(Object.keys(config).every(k=>["schema","id","grid","simulation"].includes(k))&&config.simulation?.mode==="frozen"&&config.simulation.rate===1,"Unsupported world configuration");
+ check(g&&["horizontal_ft","vertical_ft","geometry_subdivisions"].every(k=>g[k]===GRID[k])&&JSON.stringify(g.chunk_size)===JSON.stringify(GRID.chunk_size),"World grid mismatch");
+ check(Object.keys(raw).every(k=>["schema","world","entities","effects","clock","chunks"].includes(k))&&Array.isArray(raw.effects??[])&&!raw.effects?.length&&raw.clock==null,"Unsupported runtime state");
+ const allowedChunks=new Set(DOMAIN.map(a=>key(chunkOf(...a,GRID.chunk_size).chunk))),seen=new Set(),seenCells=new Set();
+ check(Array.isArray(raw.chunks)&&raw.chunks.length===allowedChunks.size,"Incomplete workbench region");
+ for(const c of raw.chunks){
+  check(validAddress(c.address)&&allowedChunks.has(key(c.address))&&!seen.has(key(c.address)),"Unexpected or duplicate chunk");seen.add(key(c.address));
+  check(c.defaultCell?.material==="air"&&c.defaultCell.shape?.lower?.length===7&&c.defaultCell.shape?.upper?.length===7&&[...c.defaultCell.shape.lower,...c.defaultCell.shape.upper].every(v=>v===0)&&!components(c.defaultCell),"Unsupported chunk default");
+  check(Array.isArray(c.cells)&&c.cells.length<=DOMAIN.length,"Invalid cell records");
+  for(const e of c.cells){
+   check(validAddress(e.local)&&e.local.every((v,i)=>v>=0&&v<GRID.chunk_size[i]),"Invalid local address");
+   const a=e.local.map((v,i)=>v+c.address[i]*GRID.chunk_size[i]);
+   check(within(a)&&!seenCells.has(key(a)),"Cell outside workbench or duplicate");seenCells.add(key(a));
+   check(e.value&&["air","soil","stone","sand"].includes(e.value.material)&&!components(e.value),"Unsupported cell content");
+  }
+ }
+ check(Array.isArray(raw.entities??[])&&(raw.entities??[]).length<=DOMAIN.length,"Invalid world objects");
+ const world=World.restore(raw),occupiedCells=new Set();
+ for(const e of world.entities()){
+  check(within(e.address)&&!occupiedCells.has(key(e.address))&&anchorHeight(e,world.get(...e.address),GRID)!==undefined,"Unsupported object placement");
+  checkBinding(e.visual);occupiedCells.add(key(e.address));
+ }
+ return world;
+}
