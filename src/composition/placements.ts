@@ -1,10 +1,11 @@
 import {assert,key,type WorldDomain,interpolateSample,sampleGradient,type Vec3,type Sampler,type BrushSettings} from "../terrain/field.ts";
+import {bindingKey,copyPlacementBinding,validatePlacementBinding,type PlacementBinding,type SpriteBinding} from "./content-binding.ts";
 import {contextInfluence,inclination} from "./spatial-context.ts";
 import {latticeHash,patternInfluence,smoothstep} from "./spatial-pattern.ts";
 // A local qualification marker is deliberately not a published Atlas asset.
 export const MAX_PLACEMENTS=1024;
-export type Placement=Readonly<{id:string;definition:"diagnostic-marker/1";position:Vec3}>;
-export type Scatter=Readonly<{operation:"place"|"remove";density:number;spacing_m:number}>;
+export type Placement=Readonly<{id:string;definition:PlacementBinding;position:Vec3}>;
+export type Scatter=Readonly<{operation:"place"|"remove";density:number;spacing_m:number;asset?:SpriteBinding}>;
 type Edit={before:Placement|null;after:Placement|null};
 export type PlacementPatch=Map<string,Edit>;
 const distance=(a:Vec3,b:Vec3)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
@@ -12,13 +13,15 @@ const lerp=(a:number,b:number,t:number)=>a+(b-a)*t;
 const idFor=(x:number,y:number,z:number)=>"marker:"+key([x,y,z]);
 const random=(x:number,y:number,z:number,seed:number)=>latticeHash(x,z,-y,seed)/4294967296;
 export function validateScatter(p:Scatter){
- assert(p&&typeof p==="object"&&!Array.isArray(p)&&Object.keys(p).length===3&&["place","remove"].includes(p.operation)&&Number.isFinite(p.density)&&p.density>=0&&p.density<=1&&Number.isFinite(p.spacing_m)&&p.spacing_m>=.5&&p.spacing_m<=8,"Invalid scatter settings");
+ assert(p&&typeof p==="object"&&!Array.isArray(p)&&Object.keys(p).every(k=>["operation","density","spacing_m","asset"].includes(k))&&["place","remove"].includes(p.operation)&&Number.isFinite(p.density)&&p.density>=0&&p.density<=1&&Number.isFinite(p.spacing_m)&&p.spacing_m>=.5&&p.spacing_m<=8,"Invalid scatter settings");
+ if(p.asset!==undefined){assert(p.operation==="place","Removal does not select an asset");validatePlacementBinding(p.asset);assert(typeof p.asset!=="string","Invalid sprite selection");}
 }
-function copy(p:Placement):Placement{return Object.freeze({...p,position:Object.freeze([...p.position] as [number,number,number])});}
-const same=(a:Placement|null,b:Placement|null)=>a===b||!!a&&!!b&&a.id===b.id&&a.definition===b.definition&&a.position.every((v,i)=>v===b.position[i]);
+function copy(p:Placement):Placement{return Object.freeze({...p,definition:copyPlacementBinding(p.definition),position:Object.freeze([...p.position] as [number,number,number])});}
+const same=(a:Placement|null,b:Placement|null)=>a===b||!!a&&!!b&&a.id===b.id&&bindingKey(a.definition)===bindingKey(b.definition)&&a.position.every((v,i)=>v===b.position[i]);
 function valid(p:Placement,domain:WorldDomain){
  const spacing=domain.spacing;
- if(!p||typeof p!=="object"||Object.keys(p).length!==3||p.definition!=="diagnostic-marker/1"||typeof p.id!=="string"||!Array.isArray(p.position)||p.position.length!==3||!domain.contains(p.position,true))return false;
+ if(!p||typeof p!=="object"||Object.keys(p).length!==3||typeof p.id!=="string"||!Array.isArray(p.position)||p.position.length!==3||!domain.contains(p.position,true))return false;
+ try{validatePlacementBinding(p.definition);}catch{return false;}
  const [x,y,z]=p.position.map(v=>v/spacing);
  const match=/^marker:(-?\d+),(-?\d+),(-?\d+)$/.exec(p.id);
  return !!match&&Math.abs(Number(match[1])-x)<1e-10&&Math.abs(Number(match[2])-y)<1e-10&&Number(match[3])<=z+1e-10&&z<=Number(match[3])+1+1e-10&&p.id===idFor(Number(match[1]),Number(match[2]),Number(match[3]));
@@ -52,7 +55,7 @@ export class Placements{
    const protection=lerp(field.protectionSample?.(a)??0,field.protectionSample?.(b)??0,t);
    const chance=(1-protection)*scatter.density*settings.strength*(1-settings.falloff*smoothstep(d/radius))*mask*patternInfluence(settings.pattern,position);
    if(random(x,y,z,seed)>=chance||[...entries.values()].some(p=>distance(p.position,position)<scatter.spacing_m))continue;
-   set(id,copy({id,definition:"diagnostic-marker/1",position}));
+   set(id,copy({id,definition:scatter.asset??"diagnostic-marker/1",position}));
   }
  }
  validate(patch:PlacementPatch,domain:WorldDomain,reverse=false){
