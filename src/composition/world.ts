@@ -1,13 +1,13 @@
-import {ScalarField,affectedChunks,assert,validateBrush,validateCenter,DEFAULT_BRUSH,key,type Vec3,type Sampler,type BrushMode,type BrushSettings,type Patch} from "../terrain/field.ts";
+import {ScalarField,affectedChunks,assert,validateBrush,validateCenter,DEFAULT_BRUSH,key,interpolateSample,type Vec3,type Sampler,type BrushMode,type BrushSettings,type Patch} from "../terrain/field.ts";
 import {MaterialWeights,equalWeights,validatePaint,type Paint,type MaterialPatch,type MaterialRow} from "./material-weights.ts";
 import {DIAGNOSTIC_PALETTE,extendPalette,validatePalette,bindingKey,type MaterialBinding} from "./content-binding.ts";
 import {Protection,type ProtectionRow} from "./protection.ts";
 import {parseRegion,latticePoint,regionCount,localPoints,placementAnchor,rotatePoint,rotatedCounts,within,type Region,type RegionSample} from "./region.ts";
 import {legacyToZUp} from "../terrain/domain.ts";
 import type {FieldSave} from "../terrain/field.ts";
-import {Placements,validateScatter,type Scatter,type Placement,type PlacementPatch} from "./placements.ts";
+import {Placements,validateScatter,nearestSurface,legacyAnchorMatches,type Scatter,type Placement,type PlacementPatch} from "./placements.ts";
 type Change={geometry:Patch;materials:MaterialPatch;placements:PlacementPatch;protection:Patch;palette?:{before:readonly MaterialBinding[];after:readonly MaterialBinding[]}};
-type WorldSave=Omit<FieldSave,"schema">&{schema:"atlas-worlds-scene/2"|"atlas-worlds-scene/3";axes:"xyz-z-up";palette:"diagnostic/1"|"atlas/1";bindings?:readonly MaterialBinding[];materials:MaterialRow[];placements:Placement[];masks:ProtectionRow[]};
+type WorldSave=Omit<FieldSave,"schema">&{schema:"atlas-worlds-scene/2"|"atlas-worlds-scene/3"|"atlas-worlds-scene/4";axes:"xyz-z-up";palette:"diagnostic/1"|"atlas/1";bindings?:readonly MaterialBinding[];materials:MaterialRow[];placements:Placement[];masks:ProtectionRow[]};
 type LegacyTerrain={schema:"atlas-worlds-terrain/1"|"atlas-worlds-terrain/2";base:string;spacing:number;samples:unknown[];palette?:string;materials?:unknown[]};
 function migrateRow(row:unknown,length:number){assert(Array.isArray(row)&&row.length===length&&row.slice(0,3).every(Number.isInteger),"Invalid legacy sample");return [...legacyToZUp([row[0],row[1],row[2]]),...row.slice(3)];}
 function migrateLegacy(raw:unknown):WorldSave{
@@ -60,23 +60,23 @@ export class TerrainWorld{
  snapshot():WorldSave{
   assert(!this.#stroke,"Finish the active stroke before saving");
   const placements=this.#placements.list(),real=this.#palette.length>2||placements.some(p=>typeof p.definition!=="string");
-  return {...this.#field.snapshot(),schema:real?"atlas-worlds-scene/3":"atlas-worlds-scene/2",axes:"xyz-z-up",palette:real?"atlas/1":"diagnostic/1",...(real?{bindings:this.#palette}:{}),materials:this.#materials.snapshot(),placements,masks:this.#protection.snapshot()};
+  return {...this.#field.snapshot(),schema:placements.some(p=>{const z=Number(p.id.split(",").at(-1)),h=p.position[2]/this.spacing;return !Number.isFinite(z)||h<z-1e-10||h>z+1+1e-10;})?"atlas-worlds-scene/4":real?"atlas-worlds-scene/3":"atlas-worlds-scene/2",axes:"xyz-z-up",palette:real?"atlas/1":"diagnostic/1",...(real?{bindings:this.#palette}:{}),materials:this.#materials.snapshot(),placements,masks:this.#protection.snapshot()};
  }
  static restore(raw:unknown):TerrainWorld{
-  const s=["atlas-worlds-scene/2","atlas-worlds-scene/3"].includes((raw as WorldSave)?.schema)?raw as WorldSave:migrateLegacy(raw);
-  const real=s.schema==="atlas-worlds-scene/3";
+  const s=["atlas-worlds-scene/2","atlas-worlds-scene/3","atlas-worlds-scene/4"].includes((raw as WorldSave)?.schema)?raw as WorldSave:migrateLegacy(raw);
+  const real=s.schema==="atlas-worlds-scene/3"||s.schema==="atlas-worlds-scene/4"&&s.palette==="atlas/1";
   assert(s&&Object.keys(s).length===(real?11:10)&&s.axes==="xyz-z-up"&&s.palette===(real?"atlas/1":"diagnostic/1"),"Invalid scene save");
   const field=ScalarField.restore({schema:"atlas-worlds-terrain/3",base:s.base,spacing:s.spacing,dimensions_m:s.dimensions_m,samples:s.samples});
   const world=new TerrainWorld(field.spacing,field.domain.dimensions_m);world.#field=field;
   world.#palette=real?validatePalette(s.bindings):DIAGNOSTIC_PALETTE;
   assert(real||Array.isArray(s.placements)&&s.placements.every(p=>p.definition==="diagnostic-marker/1"),"Invalid diagnostic scene binding");
-  world.#materials=MaterialWeights.restore(s.materials,field.domain,world.#palette.length);world.#placements=Placements.restore(s.placements,field.domain);world.#protection=Protection.restore(s.masks,field.domain);return world;
+  world.#materials=MaterialWeights.restore(s.materials,field.domain,world.#palette.length);world.#placements=Placements.restore(s.placements,field.domain);assert(s.schema==="atlas-worlds-scene/4"||world.placements(false).every(p=>legacyAnchorMatches(p,field.domain)),"Invalid legacy placement anchor");world.#protection=Protection.restore(s.masks,field.domain);return world;
  }
  breakStroke(){if(this.#stroke)this.#stroke.last=null;}
  dab(center:Vec3):Vec3[]{
   const s=this.#stroke;assert(s,"No active stroke");
   validateCenter(center,this.domain);
-  if(s.mode==="grab"){s.anchor??=[...center];return affectedChunks(this.#field.grab(s.patch,s.anchor,center,s.radius,s.settings,p=>this.#protection.sample(p)),this.domain);}
+  if(s.mode==="grab"){s.anchor??=[...center];const touched=this.#field.grab(s.patch,s.anchor,center,s.radius,s.settings,p=>this.#protection.sample(p));this.#follow(s);return affectedChunks(touched,this.domain);}
   s.planeZ??=center[2];
   const last=s.last,d=last?Math.hypot(center[0]-last[0],center[1]-last[1],center[2]-last[2]):0;
   if(last&&d<s.radius*.25)return [];
@@ -89,7 +89,23 @@ export class TerrainWorld{
    if(s.paint)touched.push(...this.#materials.dab(s.materials,committed,p,s.radius,s.settings,s.paint,s.slots));
    if(s.scatter)this.#placements.dab(s.placements,committed,p,s.radius,s.settings,s.scatter);
   }
+  if(!["scatter","paint","mask","unmask"].includes(s.mode))this.#follow(s);
   s.last=[...center];return affectedChunks(touched,this.domain);
+ }
+ #follow(s:Stroke){this.#placements.follow(s.placements,this.#committedSampler(),{domain:this.domain,spacing:this.spacing,sample:p=>this.#field.sample(p,s.patch)},Array.from(s.patch.values(),e=>e.point));}
+ placeAt(point:Vec3,definition:Placement["definition"],id?:string){
+  assert(!this.active,"Finish the active stroke first");const field=this.#committedSampler(),position=nearestSurface(field,point);assert(position,"No nearby terrain surface");
+  assert(interpolateSample(field,position,q=>this.#protection.sample(q))===0,"Destination is protected");
+  const items=this.placements(false),before=id?items.find(p=>p.id===id):null;assert(!id||before,"Unknown placement");
+  assert(!before||interpolateSample(field,before.position,q=>this.#protection.sample(q))===0,"Placement is protected");
+  assert(!items.some(p=>p.id!==id&&Math.hypot(...p.position.map((v,i)=>v-position[i]))<.01),"Destination occupied");
+  const ident=id??this.#placements.nextId(),after={id:ident,definition:before?.definition??definition,position};
+  if(before&&before.position.every((v,i)=>v===position[i]))return;
+  // Old marker identities encode XY; once manually moved, migrate to an opaque instance identity.
+  const next=before&&before.id.startsWith("marker:")?this.#placements.nextId():ident,patch:PlacementPatch=new Map();
+  if(next!==ident){patch.set(ident,{before:before??null,after:null});patch.set(next,{before:null,after:{...after,id:next}});}
+  else patch.set(ident,{before:before??null,after});
+  this.#record({geometry:new Map(),materials:new Map(),protection:new Map(),placements:patch});return next;
  }
  finish(commit:boolean):Vec3[]{
   const s=this.#stroke;if(!s)return [];
@@ -102,7 +118,8 @@ export class TerrainWorld{
   const lo=latticePoint(min_m,this.domain),hi=latticePoint(max_m,this.domain),counts=hi.map((v,i)=>v-lo[i]+1) as unknown as Vec3;regionCount(counts);
   const samples:RegionSample[]=[];
   for(const p of localPoints(counts)){const q=p.map((v,i)=>v+lo[i]) as unknown as Vec3;samples.push([this.sample(q,false),this.#protection.raw(q),this.materialSample(q,false)]);}
-  const placements=this.placements(false).filter(p=>within(placementAnchor(p),lo,hi)&&within(p.position.map(v=>v/this.spacing) as unknown as Vec3,lo,hi)).map(p=>({id:"marker:"+key(placementAnchor(p).map((v,i)=>v-lo[i]) as unknown as Vec3),definition:p.definition,position:p.position.map((v,i)=>v-lo[i]*this.spacing) as unknown as Vec3}));
+  const anchor=(p:Placement):Vec3=>[Math.round(p.position[0]/this.spacing),Math.round(p.position[1]/this.spacing),Math.floor(p.position[2]/this.spacing+1e-10)];
+  const placements=this.placements(false).filter(p=>within(anchor(p),lo,hi)&&within(p.position.map(v=>v/this.spacing) as unknown as Vec3,lo,hi)).map(p=>({id:"marker:"+key(anchor(p).map((v,i)=>v-lo[i]) as unknown as Vec3),definition:p.definition,position:p.position.map((v,i)=>v-lo[i]*this.spacing) as unknown as Vec3}));
   return parseRegion({schema:"atlas-worlds-region/1",axes:"xyz-z-up",spacing:this.spacing,counts,bindings:this.#palette,samples,placements});
  }
  insertRegion(raw:unknown,origin_m:Vec3,turns=0):Vec3[]{
@@ -125,7 +142,7 @@ export class TerrainWorld{
    if(!equalWeights(oldWeights,mapped))change.materials.set(k,{point:q,before:oldWeights,after:mapped});
   }
   const current=new Map(this.placements(false).map(p=>[p.id,p]));
-  for(const p of current.values())if(within(placementAnchor(p),origin,hi)&&within(p.position.map(v=>v/this.spacing) as unknown as Vec3,origin,hi))change.placements.set(p.id,{before:p,after:null});
+  for(const p of current.values())if(within(p.position.map(v=>v/this.spacing) as unknown as Vec3,origin,hi))change.placements.set(p.id,{before:p,after:null});
   for(const p of r.placements){const anchor=dest(placementAnchor(p)),id="marker:"+key(anchor),position=dest(p.position.map(v=>v/this.spacing) as unknown as Vec3).map(v=>v*this.spacing) as unknown as Vec3,before=current.get(id)??null;
    assert(!before||change.placements.has(id),"Region placement overlaps an instance outside the selection");change.placements.set(id,{before,after:{id,definition:p.definition,position}});}
   if(palette.length!==this.#palette.length)change.palette={before:this.#palette,after:palette};

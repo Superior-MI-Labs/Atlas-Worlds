@@ -56,7 +56,7 @@ with sync_playwright() as p:
     select(page,"Fixture grass","Use as A")
     select(page,"Fixture fern","Use for scatter")
     page.locator("#catalogToggle").click()
-    page.locator("summary",has_text="Material composition pilot").click()
+    page.locator("#paintPanel").evaluate("(e)=>e.open=true")
     page.locator("#paintBalance").fill("0")
     page.locator('[data-mode="paint"]').click()
     stroke(page)
@@ -70,7 +70,7 @@ with sync_playwright() as p:
     recipe=download(page,"#saveBrush")
     assert recipe["schema"]=="atlas-worlds-brush/4"
     assert recipe["paint"]["selection"][0]["ref"]["archive_sha256"]==digest
-    page.locator("summary",has_text="Spatial placement pilot").click()
+    page.locator("#placementPanel").evaluate("(e)=>e.open=true")
     page.locator("#scatterDensity").fill("100");page.locator("#scatterSpacing").fill("1")
     page.locator('[data-mode="scatter"]').click();stroke(page)
     page.wait_for_function("Number(document.querySelector('#view').dataset.sprites)>0")
@@ -97,6 +97,23 @@ with sync_playwright() as p:
     fresh.once("dialog",lambda d:d.accept());fresh.locator("#insertRegion").click()
     fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Region inserted')")
     fresh.locator("#undo").click();assert download(fresh,"#save")==scene
+    creator,creator_errors=setup(browser)
+    creator.locator("#catalogToggle").click()
+    creator.locator("#catalogResults .catalog-item").filter(has_text="Fixture fern").get_by_role("button",name="Add to inventory",exact=True).click()
+    creator.wait_for_function("document.querySelector('#status').textContent==='Saved to creator inventory'")
+    creator.locator("#catalogToggle").click();creator.locator("#inventoryToggle").click()
+    creator.locator("#inventoryList .inventory-entry").filter(has_text="Fixture fern").get_by_role("button",name="Pin",exact=True).click()
+    creator.locator("#closeInventory").click();creator.locator("#hotbarSlots button").first.click()
+    creator.wait_for_function("document.querySelector('#status').textContent==='Activated · Fixture fern'")
+    stroke(creator);creator.wait_for_function("Number(document.querySelector('#stats').dataset.placed)===1")
+    creator.locator("#undo").click();assert creator.locator("#stats").get_attribute("data-placed")=="0"
+    creator.locator("#redo").click();assert creator.locator("#stats").get_attribute("data-placed")=="1"
+    creator.reload();creator.wait_for_function("document.querySelector('#status').textContent.startsWith('Ready')")
+    assert "Fixture fern" in creator.locator("#hotbarSlots button").first.text_content()
+    creator.locator("summary",has_text="Dynamic Brush presets").click();creator.locator("#brushName").fill("Soft landscape");creator.locator("#saveInventoryBrush").click()
+    creator.wait_for_function("document.querySelector('#status').textContent==='Brush saved to inventory'")
+    creator.locator("#inventoryToggle").click();assert creator.locator("#inventoryList .inventory-entry").filter(has_text="Soft landscape").count()==1
+    assert not creator_errors,creator_errors
     bad,bad_errors=setup(browser,True)
     bad.locator("#catalogToggle").click()
     bad.locator("#catalogResults .catalog-item").filter(has_text="Fixture grass").get_by_role("button",name="Use as A",exact=True).click()

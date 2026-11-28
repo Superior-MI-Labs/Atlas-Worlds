@@ -11,7 +11,7 @@ export function sampleGradient(sample:(p:Vec3)=>number,p:Vec3,spacing:number,dom
  return [axis(0),axis(1),axis(2)];
 }
 export interface Sampler {readonly spacing:number; readonly domain:WorldDomain; sample(p:Vec3):number; protectionSample?(p:Vec3):number;}
-export const SCULPT_MODES=["add","carve","smooth","flatten","inflate","deflate","trim","pinch","roughen"] as const;
+export const SCULPT_MODES=["raise","lower","add","carve","smooth","flatten","inflate","deflate","trim","pinch","roughen"] as const;
 export type SculptMode=typeof SCULPT_MODES[number];
 export const BRUSH_MODES=[...SCULPT_MODES,"grab","mask","unmask","paint","scatter"] as const;
 export type BrushMode=typeof BRUSH_MODES[number];
@@ -79,7 +79,8 @@ export class ScalarField {
    if(weight===0)continue;
    const old=this.sample(p,patch);
    let target:number;
-   if(mode==="add")target=Math.min(old,d);
+   if(mode==="raise"||mode==="lower"){const horizontal=Math.hypot(x*this.spacing-center[0],y*this.spacing-center[1]);if(horizontal>=radius)continue;const edge=1-smoothstep(horizontal/radius);target=interpolateSample(this,[x*this.spacing,y*this.spacing,z*this.spacing+(mode==="raise"?-1:1)*.25*edge],q=>this.sample(q,patch));}
+   else if(mode==="add")target=Math.min(old,d);
    else if(mode==="carve")target=Math.max(old,-d);
    else if(mode==="flatten")target=z*this.spacing-planeZ;
    else if(mode==="trim")target=Math.max(old,z*this.spacing-planeZ);

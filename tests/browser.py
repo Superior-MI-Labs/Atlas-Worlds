@@ -10,6 +10,7 @@ with sync_playwright() as p:
     stats=page.locator("#stats")
     assert stats.get_attribute("data-edited")=="0"
     canvas=page.locator("#view");box=canvas.bounding_box();assert box["width"]>750
+    page.locator('[data-mode="add"]').click();page.locator("#strength").fill("100");page.locator("#falloff").fill("0")
     x=box["x"]+box["width"]*.5;y=box["y"]+box["height"]*.5
     page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+30,y,steps=3)
     page.wait_for_function("Number(document.querySelector('#stats').dataset.preview)>0")
@@ -39,7 +40,7 @@ with sync_playwright() as p:
     page.locator("#elevation").fill("-16");page.mouse.click(x,y);assert stats.get_attribute("data-undo")=="6"
     page.locator("#undo").click();assert stats.get_attribute("data-undo")=="5"
     page.locator("#elevationMode").select_option("all")
-    page.locator("summary",has_text="Material composition pilot").click()
+    page.locator("#paintPanel").evaluate("(e)=>e.open=true")
     page.locator("#paintMode").select_option("pattern");page.locator("#patternAmount").fill("0")
     page.locator('[data-mode="paint"]').click();geometry=stats.get_attribute("data-edited")
     page.mouse.move(x,y);page.mouse.down();assert int(stats.get_attribute("data-paint-preview"))>0
@@ -73,7 +74,7 @@ with sync_playwright() as p:
     fresh.locator("#openFile").set_input_files({"name":"invalid.json","mimeType":"application/json","buffer":b'{"schema":"wrong"}'})
     fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Could not open terrain')")
     assert int(fresh.locator("#stats").get_attribute("data-edited"))==len(saved["samples"])
-    fresh.locator("summary",has_text="Spatial placement pilot").click()
+    fresh.locator("#placementPanel").evaluate("(e)=>e.open=true")
     fresh.locator("#scatterDensity").fill("100");fresh.locator("#scatterSpacing").fill("1")
     fresh.locator("#strength").fill("100");fresh.locator("#falloff").fill("0")
     fresh.locator('[data-mode="scatter"]').click()
@@ -99,6 +100,8 @@ with sync_playwright() as p:
     page.locator("#topView").click();page.wait_for_function("document.querySelector('#view').dataset.rotating==='false'")
     assert abs(float(canvas.get_attribute("data-pitch"))-90)<.01
     triangles=stats.get_attribute("data-triangles")
+    page.locator("#meshDetail").select_option("2");assert int(stats.get_attribute("data-triangles"))<int(triangles)
+    page.locator("#meshDetail").select_option("1");assert stats.get_attribute("data-triangles")==triangles
     for mode in ["flat","wireframe","solid","overlay","mask","weights","shaded"]:
         page.locator("#viewMode").select_option(mode);assert canvas.get_attribute("data-view-mode")==mode
         assert stats.get_attribute("data-triangles")==triangles
