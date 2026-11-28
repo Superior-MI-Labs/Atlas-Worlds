@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import {key,type Vec3,type BrushMode} from "../terrain/field.ts";
+import {MAX_PLACEMENTS,type Placement} from "../composition/placements.ts";
 import type {MeshData} from "../terrain/mesh.ts";
 export class Viewport{
  readonly renderer:THREE.WebGLRenderer;
@@ -13,6 +14,7 @@ export class Viewport{
  #material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1});
  #ray=new THREE.Raycaster();
  #brush:THREE.Mesh;
+ #markers=new THREE.InstancedMesh(new THREE.ConeGeometry(.20,.65,6),new THREE.MeshStandardMaterial({color:0xe9a64a,roughness:1}),MAX_PLACEMENTS);
  constructor(canvas:HTMLCanvasElement){
   this.canvas=canvas;
   this.renderer=new THREE.WebGLRenderer({canvas,antialias:true});
@@ -22,6 +24,7 @@ export class Viewport{
   const sun=new THREE.DirectionalLight(0xfff0d5,2.5);sun.position.set(-30,50,20);this.#scene.add(sun);
   this.#brush=new THREE.Mesh(new THREE.RingGeometry(.96,1,64),new THREE.MeshBasicMaterial({color:0x9af6d9,side:THREE.DoubleSide,depthTest:false,transparent:true,opacity:.95}));
   this.#brush.visible=false;this.#brush.renderOrder=100;this.#scene.add(this.#brush);
+  this.#markers.count=0;this.#markers.frustumCulled=false;this.#scene.add(this.#markers);
   this.updateCamera();
  }
  get triangles(){let n=0;for(const m of this.#meshes.values())n+=m.geometry.getAttribute("position").count/3;return n;}
@@ -48,6 +51,7 @@ export class Viewport{
   g.setAttribute("normal",new THREE.BufferAttribute(data.normals,3));g.computeBoundingSphere();
   const mesh=new THREE.Mesh(g,this.#material);this.#meshes.set(k,mesh);this.#scene.add(mesh);
  }
+ placements(items:readonly Placement[]){const matrix=new THREE.Matrix4();this.#markers.count=items.length;for(let i=0;i<items.length;i++){const [x,y,z]=items[i].position;matrix.makeTranslation(x,y+.325,z);this.#markers.setMatrixAt(i,matrix);}this.#markers.instanceMatrix.needsUpdate=true;}
  pick(clientX:number,clientY:number):Vec3|null{
   const rect=this.canvas.getBoundingClientRect();if(!rect.width||!rect.height)return null;
   if(clientX<rect.left||clientX>rect.right||clientY<rect.top||clientY>rect.bottom)return null;
@@ -58,7 +62,7 @@ export class Viewport{
  brush(point:Vec3|null,radius:number,mode:BrushMode){
   this.#brush.visible=point!==null;if(!point)return;
   this.#brush.position.set(...point);this.#brush.quaternion.copy(this.#camera.quaternion);this.#brush.scale.setScalar(radius);
-  (this.#brush.material as THREE.MeshBasicMaterial).color.set({add:0x9af6d9,carve:0xffa58f,smooth:0xb3c9ff,flatten:0xf1d19c,paint:0xc2a4ff}[mode]);
+  (this.#brush.material as THREE.MeshBasicMaterial).color.set({add:0x9af6d9,carve:0xffa58f,smooth:0xb3c9ff,flatten:0xf1d19c,paint:0xc2a4ff,scatter:0xe9a64a}[mode]);
  }
  rotate(delta:number){this.#yaw+=delta;this.updateCamera();}
  zoom(delta:number){this.#height=Math.max(12,Math.min(90,this.#height*Math.exp(delta*.001)));this.updateCamera();}

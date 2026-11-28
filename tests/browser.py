@@ -73,6 +73,23 @@ with sync_playwright() as p:
     fresh.locator("#openFile").set_input_files({"name":"invalid.json","mimeType":"application/json","buffer":b'{"schema":"wrong"}'})
     fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Could not open terrain')")
     assert int(fresh.locator("#stats").get_attribute("data-edited"))==len(saved["samples"])
+    fresh.locator("summary",has_text="Spatial placement pilot").click()
+    fresh.locator("#scatterDensity").fill("100");fresh.locator("#scatterSpacing").fill("1")
+    fresh.locator("#strength").fill("100");fresh.locator("#falloff").fill("0")
+    fresh.locator('[data-mode="scatter"]').click()
+    fresh.mouse.move(x,y);fresh.mouse.down();assert int(fresh.locator("#stats").get_attribute("data-placement-preview"))>0
+    fresh.keyboard.press("Escape");fresh.mouse.up();assert fresh.locator("#stats").get_attribute("data-placed")=="0"
+    fresh.mouse.click(x,y);assert int(fresh.locator("#stats").get_attribute("data-placed"))>0
+    fresh.locator("#undo").click();assert fresh.locator("#stats").get_attribute("data-placed")=="0"
+    fresh.locator("#redo").click();assert int(fresh.locator("#stats").get_attribute("data-placed"))>0
+    with fresh.expect_download() as d:fresh.locator("#save").click()
+    scene=json.loads(Path(d.value.path()).read_text());assert scene["schema"]=="atlas-worlds-scene/1"
+    fresh.once("dialog",lambda d:d.accept());fresh.locator("#reset").click()
+    fresh.locator("#openFile").set_input_files({"name":"scene.json","mimeType":"application/json","buffer":json.dumps(scene).encode()})
+    fresh.wait_for_function("document.querySelector('#status').textContent==='Terrain opened'")
+    assert int(fresh.locator("#stats").get_attribute("data-placed"))==len(scene["placements"])
+    with fresh.expect_download() as d:fresh.locator("#save").click()
+    assert json.loads(Path(d.value.path()).read_text())==scene
     fresh.close()
     page.locator("#right").click();page.locator("#home").click()
     page.screenshot(path="/tmp/atlas-worlds-foundation.png")

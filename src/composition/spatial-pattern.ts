@@ -7,10 +7,12 @@ export function validatePattern(p:SpatialPattern){
     !Number.isFinite(p.scale_m)||p.scale_m<.125||p.scale_m>1024||
     !Number.isFinite(p.amount)||p.amount<0||p.amount>1)throw new Error("Invalid spatial pattern");
 }
-function lattice(x:number,y:number,z:number,seed:number){
+export function latticeHash(x:number,y:number,z:number,seed:number){
  let h=(Math.imul(x,0x9e3779b1)^Math.imul(y,0x85ebca77)^Math.imul(z,0xc2b2ae3d)^seed)>>>0;
  h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);
- return ((h^(h>>>16))>>>0)/0xffffffff;
+ return (h^(h>>>16))>>>0;
+}
+function lattice(x:number,y:number,z:number,seed:number){return latticeHash(x,y,z,seed)/0xffffffff;
 }
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
 export function samplePattern(p:SpatialPattern,point:Vec3){
