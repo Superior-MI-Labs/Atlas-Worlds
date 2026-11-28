@@ -1,7 +1,8 @@
-import {ScalarField,affectedChunks,assert,validateBrush,validateCenter,DEFAULT_BRUSH,type Vec3,type Sampler,type BrushMode,type BrushSettings,type Patch} from "../terrain/field.ts";
-import {MaterialWeights,validatePaint,type Paint,type MaterialPatch,type MaterialRow} from "./material-weights.ts";
+import {ScalarField,affectedChunks,assert,validateBrush,validateCenter,DEFAULT_BRUSH,key,type Vec3,type Sampler,type BrushMode,type BrushSettings,type Patch} from "../terrain/field.ts";
+import {MaterialWeights,equalWeights,validatePaint,type Paint,type MaterialPatch,type MaterialRow} from "./material-weights.ts";
 import {DIAGNOSTIC_PALETTE,extendPalette,validatePalette,bindingKey,type MaterialBinding} from "./content-binding.ts";
 import {Protection,type ProtectionRow} from "./protection.ts";
+import {parseRegion,latticePoint,regionCount,localPoints,placementAnchor,rotatePoint,rotatedCounts,within,type Region,type RegionSample} from "./region.ts";
 import {legacyToZUp} from "../terrain/domain.ts";
 import type {FieldSave} from "../terrain/field.ts";
 import {Placements,validateScatter,type Scatter,type Placement,type PlacementPatch} from "./placements.ts";
@@ -95,6 +96,41 @@ export class TerrainWorld{
   if(commit&&(s.patch.size||s.materials.size||s.placements.size||s.protection.size)){this.#record({geometry:s.patch,materials:s.materials,placements:s.placements,protection:s.protection,...(s.materials.size&&s.palette.length!==this.#palette.length?{palette:{before:this.#palette,after:s.palette}}:{})});}
   this.#stroke=null;
   return affectedChunks([...s.patch.values(),...s.materials.values(),...s.protection.values()].map(e=>e.point),this.domain);
+ }
+ captureRegion(min_m:Vec3,max_m:Vec3):Region{
+  assert(!this.active,"Finish the active stroke first");
+  const lo=latticePoint(min_m,this.domain),hi=latticePoint(max_m,this.domain),counts=hi.map((v,i)=>v-lo[i]+1) as unknown as Vec3;regionCount(counts);
+  const samples:RegionSample[]=[];
+  for(const p of localPoints(counts)){const q=p.map((v,i)=>v+lo[i]) as unknown as Vec3;samples.push([this.sample(q,false),this.#protection.raw(q),this.materialSample(q,false)]);}
+  const placements=this.placements(false).filter(p=>within(placementAnchor(p),lo,hi)&&within(p.position.map(v=>v/this.spacing) as unknown as Vec3,lo,hi)).map(p=>({id:"marker:"+key(placementAnchor(p).map((v,i)=>v-lo[i]) as unknown as Vec3),definition:p.definition,position:p.position.map((v,i)=>v-lo[i]*this.spacing) as unknown as Vec3}));
+  return parseRegion({schema:"atlas-worlds-region/1",axes:"xyz-z-up",spacing:this.spacing,counts,bindings:this.#palette,samples,placements});
+ }
+ insertRegion(raw:unknown,origin_m:Vec3,turns=0):Vec3[]{
+  assert(!this.active,"Finish the active stroke first");
+  const r=parseRegion(raw);assert(r.spacing===this.spacing,"Region spacing must match workspace; resampling is not supported");
+  assert(Number.isInteger(turns)&&turns>=0&&turns<=3,"Invalid quarter turn");
+  const origin=latticePoint(origin_m,this.domain),counts=rotatedCounts(r.counts,turns),hi=counts.map((v,i)=>v-1+origin[i]) as unknown as Vec3;
+  assert(this.domain.inside(hi,true),"Region exceeds locked workspace bounds");
+  const change:Change={geometry:new Map(),materials:new Map(),placements:new Map(),protection:new Map()};
+  let palette=this.#palette;const slots:number[]=[];
+  for(const b of r.bindings){const result=extendPalette(palette,[b,b]);palette=result.palette;slots.push(result.slots[0]);}
+  const dest=(p:Vec3)=>rotatePoint(p,r.counts,turns).map((v,i)=>v+origin[i]) as unknown as Vec3;
+  let index=0;
+  for(const p of localPoints(r.counts)){
+   const q=dest(p),k=key(q),[after,mask,weights]=r.samples[index++],before=this.sample(q,false),oldMask=this.#protection.raw(q),oldWeights=this.materialSample(q,false);
+   assert(oldMask===0,"Destination contains protected samples");
+   if(before!==after)change.geometry.set(k,{point:q,before,after});
+   if(mask!==oldMask)change.protection.set(k,{point:q,before:oldMask,after:mask});
+   const mapped=Array<number>(palette.length).fill(0);weights.forEach((v,i)=>mapped[slots[i]]=v);
+   if(!equalWeights(oldWeights,mapped))change.materials.set(k,{point:q,before:oldWeights,after:mapped});
+  }
+  const current=new Map(this.placements(false).map(p=>[p.id,p]));
+  for(const p of current.values())if(within(placementAnchor(p),origin,hi)&&within(p.position.map(v=>v/this.spacing) as unknown as Vec3,origin,hi))change.placements.set(p.id,{before:p,after:null});
+  for(const p of r.placements){const anchor=dest(placementAnchor(p)),id="marker:"+key(anchor),position=dest(p.position.map(v=>v/this.spacing) as unknown as Vec3).map(v=>v*this.spacing) as unknown as Vec3,before=current.get(id)??null;
+   assert(!before||change.placements.has(id),"Region placement overlaps an instance outside the selection");change.placements.set(id,{before,after:{id,definition:p.definition,position}});}
+  if(palette.length!==this.#palette.length)change.palette={before:this.#palette,after:palette};
+  if(change.geometry.size||change.materials.size||change.placements.size||change.protection.size){this.#record(change);return affectedChunks([...change.geometry.values(),...change.materials.values(),...change.protection.values()].map(e=>e.point),this.domain);}
+  return [];
  }
  clearProtection(){assert(!this.#stroke,"Finish the active stroke first");const protection=this.#protection.clearPatch();if(!protection.size)return [];this.#record({geometry:new Map(),materials:new Map(),placements:new Map(),protection});return affectedChunks([...protection.values()].map(e=>e.point),this.domain);}
  #record(change:Change){this.#apply(change);this.#undo.push(change);if(this.#undo.length>40)this.#undo.shift();this.#redo=[];}
