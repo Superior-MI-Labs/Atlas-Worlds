@@ -13,6 +13,9 @@ assets=[
     {"id":"fixture.fern","name":"Fixture fern","kind":"region","texture":"s","rect_px":[0,0,8,8],"spatial":{"height_ft":3.28084},"pivot":[.5,1]}
 ]
 manifest={"schema":"smi-visual-pack/1","pack_id":"fixture","version":"1.0.0","license":"CC0-1.0","textures":{k:{"path":path,"width_px":8,"height_px":8,"color_space":"srgb"} for k,path in [("t","grass.png"),("s","fern.png")]},"assets":assets}
+assets.append({"id":"fixture.chest","name":"Fixture chest","kind":"region","texture":"s","rect_px":[0,0,8,8],"spatial":{"height_ft":3.28084,"views":{"elevation_deg":35.264,"assets":["fixture.chest","fixture.chest.1","fixture.chest.2","fixture.chest.3"]}},"pivot":[.5,1]})
+for i in range(1,4):
+    assets.append({"id":"fixture.chest."+str(i),"name":"Chest direction "+str(i),"kind":"region","texture":"s" if i%2 else "t","rect_px":[0,0,8,8],"pivot":[.5,1]})
 buffer=io.BytesIO()
 with zipfile.ZipFile(buffer,"w",compression=zipfile.ZIP_DEFLATED) as archive:
     archive.writestr("manifest.json",json.dumps(manifest))
@@ -114,6 +117,28 @@ with sync_playwright() as p:
     creator.wait_for_function("document.querySelector('#status').textContent==='Brush saved to inventory'")
     creator.locator("#inventoryToggle").click();assert creator.locator("#inventoryList .inventory-entry").filter(has_text="Soft landscape").count()==1
     assert not creator_errors,creator_errors
+    directional,directional_errors=setup(browser)
+    directional.locator("#catalogToggle").click()
+    select(directional,"Fixture chest","Use for scatter")
+    select(directional,"Fixture fern","Add to collection")
+    directional.locator("#catalogToggle").click()
+    directional.locator("#scatterDensity").fill("100")
+    directional.locator("#scatterSpacing").fill("1")
+    directional.locator("#strength").fill("100")
+    directional.locator("#falloff").fill("0")
+    directional.locator("#radius").fill("5")
+    directional.locator("#varyYaw").check()
+    stroke(directional)
+    directional.wait_for_function("Number(document.querySelector('#view').dataset.sprites)>2")
+    world=download(directional,"#save")
+    assert len({p["definition"]["ref"]["id"] for p in world["placements"]})==2
+    before=directional.locator("#view").get_attribute("data-sprite-views")
+    for i in range(6):
+        directional.locator("#right").click()
+        directional.wait_for_function("document.querySelector('#view').dataset.rotating==='false'")
+    assert directional.locator("#view").get_attribute("data-sprite-views")!=before
+    assert download(directional,"#save")==world
+    assert not directional_errors,directional_errors
     bad,bad_errors=setup(browser,True)
     bad.locator("#catalogToggle").click()
     bad.locator("#catalogResults .catalog-item").filter(has_text="Fixture grass").get_by_role("button",name="Use as A",exact=True).click()
