@@ -1,3 +1,5 @@
+import {AtlasProvider,type CatalogCandidate} from "./atlas/provider.ts";
+import {type MaterialBinding,type SpriteBinding} from "./composition/content-binding.ts";
 import {parseBrushPreset,type BrushPreset} from "./composition/brush-preset.ts";
 import type {Scatter} from "./composition/placements.ts";
 import type {Paint} from "./composition/material-weights.ts";
@@ -13,10 +15,12 @@ const status=byId("status"),stats=byId("stats"),strength=byId<HTMLInputElement>(
 const patternAmount=byId<HTMLInputElement>("patternAmount"),patternScale=byId<HTMLInputElement>("patternScale"),patternSeed=byId<HTMLInputElement>("patternSeed");
 const elevationMode=byId<HTMLSelectElement>("elevationMode"),elevation=byId<HTMLInputElement>("elevation"),elevationFeather=byId<HTMLInputElement>("elevationFeather"),maxInclination=byId<HTMLInputElement>("maxInclination");
 const paintMode=byId<HTMLSelectElement>("paintMode"),balance=byId<HTMLInputElement>("paintBalance"),transition=byId<HTMLInputElement>("paintTransition"),couple=byId<HTMLInputElement>("paintAlong");
-const paintSettings=():Paint|undefined=>mode==="paint"||dynamic&&couple.checked&&!["grab","mask","unmask"].includes(mode)?{mode:paintMode.value as Paint["mode"],balance:Number(balance.value)/100,transition:Number(transition.value)/100}:undefined;
+const provider=new AtlasProvider();
+let materialSelection:[MaterialBinding,MaterialBinding]=["diagnostic:a","diagnostic:b"],spriteSelection:SpriteBinding|undefined;
+const paintSettings=():Paint|undefined=>mode==="paint"||dynamic&&couple.checked&&!["grab","mask","unmask"].includes(mode)?{mode:paintMode.value as Paint["mode"],balance:Number(balance.value)/100,transition:Number(transition.value)/100,...(paintMode.value!=="erase"&&materialSelection.some(b=>typeof b!=="string")?{selection:[...materialSelection] as [MaterialBinding,MaterialBinding]}:{})}:undefined;
 const brushName=byId<HTMLInputElement>("brushName"),brushFile=byId<HTMLInputElement>("brushFile");
 const scatterOp=byId<HTMLSelectElement>("scatterOp"),density=byId<HTMLInputElement>("scatterDensity"),spacing=byId<HTMLInputElement>("scatterSpacing");
-const scatterSettings=():Scatter|undefined=>mode==="scatter"?{operation:scatterOp.value as Scatter["operation"],density:Number(density.value)/100,spacing_m:Number(spacing.value)}:undefined;
+const scatterSettings=():Scatter|undefined=>mode==="scatter"?{operation:scatterOp.value as Scatter["operation"],density:Number(density.value)/100,spacing_m:Number(spacing.value),...(scatterOp.value==="place"&&spriteSelection?{asset:spriteSelection}:{})}:undefined;
 let loading=false;
 let world=new TerrainWorld(),view:Viewport;
 let dynamic=false;
@@ -28,7 +32,7 @@ const dirty=()=>!!(world.diagnostics.edited||world.diagnostics.painted||world.di
 const radius=()=>Number(radiusInput.value);
 const settings=()=>({strength:Number(strength.value)/100,falloff:Number(falloff.value)/100,pattern:{kind:"value-noise/1" as const,seed:Number(patternSeed.value),scale_m:Number(patternScale.value),amount:Number(patternAmount.value)/100},context:{elevation_m:elevationMode.value==="all"?undefined:{...(elevationMode.value==="above"?{min:Number(elevation.value)}:{max:Number(elevation.value)}),feather:Number(elevationFeather.value)},inclination_deg:Number(maxInclination.value)===180?undefined:{max:Number(maxInclination.value),feather:0}}});
 function currentPreset(){
- const paint=paintSettings(),scatter=scatterSettings();return parseBrushPreset({schema:"atlas-worlds-brush/3",tool:dynamic?"dynamic":"builder",name:brushName.value.trim(),mode,radius_m:radius(),settings:settings(),...(paint?{paint,palette:"diagnostic/1"}:{}),...(scatter?{scatter}:{})},world.spacing);
+ const paint=paintSettings(),scatter=scatterSettings();return parseBrushPreset({schema:paint?.selection||scatter?.asset?"atlas-worlds-brush/4":"atlas-worlds-brush/3",tool:dynamic?"dynamic":"builder",name:brushName.value.trim(),mode,radius_m:radius(),settings:settings(),...(paint?{paint,palette:paint.selection?"atlas/1":"diagnostic/1"}:{}),...(scatter?{scatter}:{})},world.spacing);
 }
 function applyPreset(p:BrushPreset){
  const c=p.settings.context,e=c?.elevation_m,i=c?.inclination_deg;
@@ -41,11 +45,13 @@ function applyPreset(p:BrushPreset){
   [paintMode,p.paint?.mode??"mix"],[balance,(p.paint?.balance??.5)*100],[transition,(p.paint?.transition??.3)*100],[scatterOp,p.scatter?.operation??"place"],[density,(p.scatter?.density??.65)*100],[spacing,p.scatter?.spacing_m??2]];
  for(const [el,v] of rows){const probe=el.cloneNode(true) as HTMLInputElement|HTMLSelectElement;probe.value=String(v);if(typeof v==="number"?Math.abs(Number(probe.value)-v)>1e-8:probe.value!==v)throw Error("Unsupported editor value: "+el.id);}
  for(const [el,v] of rows)el.value=String(v);
+ materialSelection=p.paint?.selection?[...p.paint.selection]:["diagnostic:a","diagnostic:b"];spriteSelection=p.scatter?.asset;assetLabels();
  mode=p.mode;dynamic=p.tool==="dynamic"||p.tool===undefined&&!!p.paint&&mode!=="paint";dynamicMode.value=[...dynamicMode.options].some(o=>o.value===mode)?mode:"add";couple.checked=!!p.paint&&mode!=="paint";brushName.value=p.name;brushLabels();render();
 }
 function downloadJson(value:unknown,filename:string){const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function assetLabels(){byId("materialAName").textContent=provider.name(materialSelection[0]);byId("materialBName").textContent=provider.name(materialSelection[1]);byId("spriteName").textContent=provider.name(spriteSelection??"diagnostic-marker/1");}
 function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("strengthValue").textContent=strength.value+"%";byId("falloffValue").textContent=falloff.value+"%";byId("patternAmountValue").textContent=patternAmount.value+"%";byId("patternScaleValue").textContent=patternScale.value+" m";byId("patternSeedValue").textContent=patternSeed.value;byId("elevationValue").textContent=elevation.value+" m";byId("elevationFeatherValue").textContent=elevationFeather.value+" m";byId("maxInclinationValue").textContent=maxInclination.value==="180"?"Any":maxInclination.value+"°";byId("paintBalanceValue").textContent=balance.value+"%";byId("paintTransitionValue").textContent=transition.value+"%";byId("scatterDensityValue").textContent=density.value+"%";byId("scatterSpacingValue").textContent=spacing.value+" m";}
-function remesh(origins:Iterable<Vec3>){for(const o of origins)view.replace(o,meshChunk(world,o));view.placements(world.placements());}
+function remesh(origins:Iterable<Vec3>){for(const o of origins)view.replace(o,meshChunk(world,o));view.atlasMaterials(world.materialBindings(),b=>provider.lookup(b));view.placements(world.placements(),b=>provider.lookup(b));}
 function sync(){
  const d=world.diagnostics;
  stats.dataset.triangles=String(view.triangles);stats.dataset.axes="xyz-z-up";
@@ -54,7 +60,7 @@ function sync(){
  const locked=world.active||loading;
  for(const el of [worldX,worldY,worldZ,worldSpacing,button("newWorld"),viewMode,boundsToggle,button("left"),button("right"),button("tiltUp"),button("tiltDown"),button("topView"),button("home")])el.disabled=locked;
  button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
- button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked||!dynamic||["grab","mask","unmask","paint"].includes(mode);dynamicMode.disabled=locked||!dynamic;button("dynamicBrush").disabled=locked;button("dynamicBrush").setAttribute("aria-pressed",String(dynamic));button("clearMask").disabled=locked||!d.masked;scatterOp.disabled=locked;density.disabled=locked;spacing.disabled=locked;brushName.disabled=locked;button("saveBrush").disabled=locked;button("openBrush").disabled=locked;
+ button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked||!dynamic||["grab","mask","unmask","paint"].includes(mode);dynamicMode.disabled=locked||!dynamic;button("dynamicBrush").disabled=locked;button("dynamicBrush").setAttribute("aria-pressed",String(dynamic));button("clearMask").disabled=locked||!d.masked;for(const el of [button("catalogToggle"),button("clearMaterialA"),button("clearMaterialB"),button("clearSprite")])el.disabled=locked;for(const el of byId("catalogResults").querySelectorAll<HTMLButtonElement>("button"))el.disabled=locked;scatterOp.disabled=locked;density.disabled=locked;spacing.disabled=locked;brushName.disabled=locked;button("saveBrush").disabled=locked;button("openBrush").disabled=locked;
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(!dynamic&&b.dataset.mode===mode));}
 }
 function render(){view.brush(hover,radius(),mode);view.draw();sync();}
@@ -75,12 +81,38 @@ function replaceWorld(next:TerrainWorld){
  patternScale.min=String(2*world.spacing);patternScale.value=String(Math.max(Number(patternScale.value),2*world.spacing));
  byId("spacing").textContent=world.spacing+" m";brushLabels();remesh(world.domain.chunks);view.reset();render();
 }
+let catalogGeneration=0;
+async function updateCatalog(){
+ const generation=++catalogGeneration,box=byId("catalogResults"),message=byId("catalogStatus");
+ message.textContent="Loading Atlas catalog…";
+ try{const items=await provider.candidates(byId<HTMLInputElement>("catalogSearch").value,byId<HTMLSelectElement>("catalogFilter").value as "all"|"material"|"sprite");if(generation!==catalogGeneration)return;
+  box.replaceChildren();message.textContent=items.length+" candidate assets · showing "+Math.min(60,items.length);
+  for(const item of items.slice(0,60)){const row=document.createElement("div");row.className="catalog-item";const name=document.createElement("strong");name.textContent=item.name;const meta=document.createElement("small");meta.textContent=item.role==="material"?"Surface material candidate":"Static sprite candidate";row.append(name,meta);
+   for(const [label,slot] of item.role==="material"?[["Use as A",0],["Use as B",1]] as const:[["Use for scatter",2]] as const){const b=document.createElement("button");b.textContent=label;b.onclick=()=>void selectCatalog(item,slot);row.append(b);}box.append(row);
+  }sync();
+ }catch(e){if(generation===catalogGeneration){box.replaceChildren();message.textContent="Atlas unavailable: "+(e instanceof Error?e.message:String(e));}}
+}
+async function selectCatalog(item:CatalogCandidate,slot:number){
+ if(world.active||loading)return;loading=true;sync();const message=byId("catalogStatus");
+ try{if(slot===2)spriteSelection=await provider.sprite(item.id);else materialSelection[slot]=await provider.material(item.id);
+  assetLabels();message.textContent="Verified exact Atlas archive · "+item.name;
+  if(slot!==2){viewMode.value="textured";view.setMode("textured");}
+  status.textContent="Atlas asset selected · configure and paint";
+ }catch(e){message.textContent="Asset rejected: "+(e instanceof Error?e.message:String(e));}
+ finally{loading=false;render();}
+}
 function bind(){
+ button("catalogToggle").onclick=()=>{if(world.active||loading)return;const panel=byId("catalog");panel.hidden=!panel.hidden;document.querySelector("main")!.classList.toggle("catalog-open",!panel.hidden);if(!panel.hidden)void updateCatalog();};
+ byId<HTMLInputElement>("catalogSearch").oninput=()=>void updateCatalog();
+ byId<HTMLSelectElement>("catalogFilter").onchange=()=>void updateCatalog();
+ button("clearMaterialA").onclick=()=>{materialSelection[0]="diagnostic:a";assetLabels();};
+ button("clearMaterialB").onclick=()=>{materialSelection[1]="diagnostic:b";assetLabels();};
+ button("clearSprite").onclick=()=>{spriteSelection=undefined;assetLabels();};
  button("saveBrush").onclick=()=>{if(world.active||loading)return;try{downloadJson(currentPreset(),"atlas-worlds-brush.json");status.textContent="Brush saved";}catch(e){status.textContent="Could not save brush: "+(e instanceof Error?e.message:String(e));}};
  button("openBrush").onclick=()=>{if(!world.active&&!loading)brushFile.click();};
  brushFile.onchange=async()=>{
   const file=brushFile.files?.[0];brushFile.value="";if(!file||world.active||loading)return;
-  loading=true;sync();try{if(file.size>32768)throw Error("Brush file exceeds 32 KiB");applyPreset(parseBrushPreset(JSON.parse(await file.text()),world.spacing));status.textContent="Brush opened · paint to apply";}
+  loading=true;sync();try{if(file.size>32768)throw Error("Brush file exceeds 32 KiB");const preset=parseBrushPreset(JSON.parse(await file.text()),world.spacing);await provider.ensure([...(preset.paint?.selection??[]),...(preset.scatter?.asset?[preset.scatter.asset]:[])]);applyPreset(preset);if(preset.paint?.selection){viewMode.value="textured";view.setMode("textured");}status.textContent="Brush opened · paint to apply";}
   catch(e){status.textContent="Could not open brush: "+(e instanceof Error?e.message:String(e));}finally{loading=false;render();}
  };
  button("save").onclick=()=>{
@@ -94,8 +126,9 @@ function bind(){
   try{
    if(file.size>32_000_000)throw Error("Terrain file exceeds 32 MB");
    const next=TerrainWorld.restore(JSON.parse(await file.text()));
+   await provider.ensure([...next.materialBindings(false),...next.placements(false).map(p=>p.definition)]);
    if(dirty()&&!confirm("Replace this landscape? Save your current work first if needed.")){status.textContent="Open canceled";return;}
-   replaceWorld(next);status.textContent="Terrain opened";
+   replaceWorld(next);if(next.materialBindings(false).length>2){viewMode.value="textured";view.setMode("textured");}status.textContent="Terrain opened";
   }catch(e){status.textContent="Could not open terrain: "+(e instanceof Error?e.message:String(e));}
   finally{loading=false;render();}
  };
@@ -122,7 +155,8 @@ function bind(){
   if(pointer!==null||pan||loading)return;canvas.focus({preventScroll:true});
   if(e.button===1||e.button===2){e.preventDefault();pan={id:e.pointerId,x:e.clientX,y:e.clientY,orbit:e.shiftKey};canvas.setPointerCapture(e.pointerId);return;}
   if(e.button!==0)return;hover=view.pick(e.clientX,e.clientY);if(!hover)return;
-  pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);if(mode==="grab")grabStart={point:hover,x:e.clientX,y:e.clientY};world.begin(mode,radius(),settings(),paintSettings(),scatterSettings());dab(hover);render();
+  try{world.begin(mode,radius(),settings(),paintSettings(),scatterSettings());}catch(e){status.textContent="Brush rejected: "+(e instanceof Error?e.message:String(e));render();return;}
+  pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);if(mode==="grab")grabStart={point:hover,x:e.clientX,y:e.clientY};dab(hover);render();
  };
  canvas.onpointermove=e=>{
   if(loading)return;
@@ -146,5 +180,5 @@ function bind(){
  new ResizeObserver(()=>view.resize()).observe(canvas);
 }
 try{
- view=new Viewport(canvas);view.setMode("shaded");remesh(world.domain.chunks);bind();view.resize();render();status.textContent="Ready · choose a brush and paint the landscape";
+ view=new Viewport(canvas);assetLabels();view.setMode("shaded");remesh(world.domain.chunks);bind();view.resize();render();status.textContent="Ready · choose a brush and paint the landscape";
 }catch(e){status.textContent="Unable to start terrain renderer: "+(e instanceof Error?e.message:String(e));throw e;}

@@ -1,0 +1,97 @@
+"""Exercise the real shared resolver and rendered materials/sprites using a pinned archive."""
+import hashlib, io, json, struct, zipfile, zlib
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+def png(color):
+    def chunk(kind,data):
+        return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+    return b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",8,8,8,6,0,0,0))+chunk(b"IDAT",zlib.compress((b"\x00"+bytes(color)*8)*8))+chunk(b"IEND",b"")
+
+assets=[
+    {"id":"fixture.grass","name":"Fixture grass","kind":"region","texture":"t","rect_px":[0,0,8,8],"material":{"schema":"smi-surface-material/1","channels":{"base_color":"self"},"role":"surface","repeat_intent":["repeat","repeat"],"suggested_coverage_m":[2,2]}},
+    {"id":"fixture.fern","name":"Fixture fern","kind":"region","texture":"s","rect_px":[0,0,8,8],"spatial":{"height_ft":3.28084},"pivot":[.5,1]}
+]
+manifest={"schema":"smi-visual-pack/1","pack_id":"fixture","version":"1.0.0","license":"CC0-1.0","textures":{k:{"path":path,"width_px":8,"height_px":8,"color_space":"srgb"} for k,path in [("t","grass.png"),("s","fern.png")]},"assets":assets}
+buffer=io.BytesIO()
+with zipfile.ZipFile(buffer,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+    archive.writestr("manifest.json",json.dumps(manifest))
+    archive.writestr("grass.png",png([245,24,185,255]))
+    archive.writestr("fern.png",png([15,250,65,255]))
+data=buffer.getvalue(); digest=hashlib.sha256(data).hexdigest()
+catalog={"schema":"smi-public-catalog/1","packs":[{"id":"fixture","name":"Fixture","zip":"demo/fixture.zip","archive_sha256":digest,"immutable_zip":"archives/sha256/"+digest+".zip"}],"assets":[dict(a,pack="fixture") for a in assets],"concepts":[]}
+
+def setup(browser,tamper=False):
+    page=browser.new_page(viewport={"width":1280,"height":850});errors=[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    page.on("console",lambda msg:errors.append(msg.text) if msg.type=="error" and ("shader" in msg.text.lower() or "webgl" in msg.text.lower()) else None)
+    def route(r):
+        if r.request.url.endswith("public-catalog.json"):
+            r.fulfill(body=json.dumps(catalog),content_type="application/json",headers={"access-control-allow-origin":"*"})
+        elif r.request.url.endswith(digest+".zip"):
+            r.fulfill(body=b"tampered" if tamper else data,content_type="application/zip",headers={"access-control-allow-origin":"*"})
+        else:
+            r.fulfill(status=404,body="not found",headers={"access-control-allow-origin":"*"})
+    page.route("https://superior-mi-labs.github.io/Superior-MI-Icon-Atlas/**",route)
+    page.goto("http://127.0.0.1:4173/")
+    page.wait_for_function("document.querySelector('#status').textContent.startsWith('Ready')")
+    return page,errors
+
+def select(page,name,button):
+    page.locator("#catalogResults .catalog-item").filter(has_text=name).get_by_role("button",name=button,exact=True).click()
+    page.wait_for_function("document.querySelector('#catalogStatus').textContent.startsWith('Verified exact Atlas archive')")
+
+def stroke(page):
+    box=page.locator("#view").bounding_box()
+    page.mouse.click(box["x"]+box["width"]*.5,box["y"]+box["height"]*.5)
+
+def download(page,selector):
+    with page.expect_download() as d:page.locator(selector).click()
+    return json.loads(Path(d.value.path()).read_text())
+
+with sync_playwright() as p:
+    browser=p.chromium.launch(args=["--use-angle=swiftshader","--enable-unsafe-swiftshader"])
+    page,errors=setup(browser)
+    page.locator("#catalogToggle").click()
+    select(page,"Fixture grass","Use as A")
+    select(page,"Fixture fern","Use for scatter")
+    page.locator("#catalogToggle").click()
+    page.locator("summary",has_text="Material composition pilot").click()
+    page.locator("#paintBalance").fill("0")
+    page.locator('[data-mode="paint"]').click()
+    stroke(page)
+    page.wait_for_function("Number(document.querySelector('#stats').dataset.painted)>0")
+    page.locator("#viewMode").select_option("shaded")
+    shaded=page.locator("#view").screenshot()
+    page.locator("#viewMode").select_option("textured")
+    textured=page.locator("#view").screenshot()
+    assert shaded!=textured,"The texture shader must change the rendered terrain"
+    page.locator("summary",has_text="Dynamic Brush presets").click()
+    recipe=download(page,"#saveBrush")
+    assert recipe["schema"]=="atlas-worlds-brush/4"
+    assert recipe["paint"]["selection"][0]["ref"]["archive_sha256"]==digest
+    page.locator("summary",has_text="Spatial placement pilot").click()
+    page.locator("#scatterDensity").fill("100");page.locator("#scatterSpacing").fill("1")
+    page.locator('[data-mode="scatter"]').click();stroke(page)
+    page.wait_for_function("Number(document.querySelector('#view').dataset.sprites)>0")
+    scene=download(page,"#save")
+    assert scene["schema"]=="atlas-worlds-scene/3"
+    assert scene["placements"] and scene["materials"]
+    fresh,more=setup(browser)
+    fresh.locator("#openFile").set_input_files({"name":"scene.json","mimeType":"application/json","buffer":json.dumps(scene).encode()})
+    fresh.wait_for_function("document.querySelector('#status').textContent==='Terrain opened'")
+    assert download(fresh,"#save")==scene
+    fresh.wait_for_function("Number(document.querySelector('#view').dataset.sprites)>0")
+    fresh.locator("summary",has_text="Dynamic Brush presets").click()
+    fresh.locator("#brushFile").set_input_files({"name":"brush.json","mimeType":"application/json","buffer":json.dumps(recipe).encode()})
+    fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Brush opened')")
+    assert download(fresh,"#saveBrush")==recipe
+    bad,bad_errors=setup(browser,True)
+    bad.locator("#catalogToggle").click()
+    bad.locator("#catalogResults .catalog-item").filter(has_text="Fixture grass").get_by_role("button",name="Use as A",exact=True).click()
+    bad.wait_for_function("document.querySelector('#catalogStatus').textContent.includes('SHA-256 mismatch')")
+    assert bad.locator("#stats").get_attribute("data-painted")=="0"
+    assert not errors+more+bad_errors,errors+more+bad_errors
+    page.screenshot(path="/tmp/atlas-worlds-content.png")
+    browser.close()
+print("Shared pinned Atlas resolver: catalog, texture, sprite, scene/brush roundtrip and tamper rejection passed")

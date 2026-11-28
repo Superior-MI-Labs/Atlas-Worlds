@@ -4,10 +4,11 @@ const TETS=[[0,1,3,7],[0,1,5,7],[0,2,3,7],[0,2,6,7],[0,4,5,7],[0,4,6,7]];
 const sub=(a:Vec3,b:Vec3):Vec3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
 const cross=(a:Vec3,b:Vec3):Vec3=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const dot=(a:Vec3,b:Vec3)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+import {MAX_MATERIALS} from "../composition/content-binding.ts";
 import {EMPTY,TOTAL,type Weights} from "../composition/material-weights.ts";
 type MaterialSampler=Sampler&{materialSample?:(p:Vec3)=>Weights};
 type Vertex={p:Vec3;n:Vec3;w:Weights;mask:number};
-export type MeshData={positions:Float32Array;normals:Float32Array;colors:Float32Array;maskColors:Float32Array;weightColors:Float32Array};
+export type MeshData={positions:Float32Array;normals:Float32Array;colors:Float32Array;maskColors:Float32Array;weightColors:Float32Array;atlasBaseColors:Float32Array;atlasWeights0:Float32Array;atlasWeights1:Float32Array};
 const SIDE=BLOCK+3;
 const slot=(x:number,y:number,z:number)=>((x+1)*SIDE+y+1)*SIDE+z+1;
 // A derived, invocation-local sample cache. It is never a second field,
@@ -32,7 +33,7 @@ function sampleCache(field:Sampler,o:Vec3){
 }
 export function meshChunk(field:MaterialSampler,o:Vec3):MeshData{
  assert(o.every((v,i)=>Number.isInteger(v)&&(v-field.domain.min[i])%BLOCK===0&&v>=field.domain.min[i]&&v<field.domain.max[i]),"Invalid mesh chunk");
- const positions:number[]=[],normals:number[]=[],colors:number[]=[],maskColors:number[]=[],weightColors:number[]=[];
+ const positions:number[]=[],normals:number[]=[],colors:number[]=[],maskColors:number[]=[],weightColors:number[]=[],atlasBaseColors:number[]=[],atlasWeights0:number[]=[],atlasWeights1:number[]=[];
  const points:Vec3[]=[],values:number[]=[],local:Vec3[]=[];
  const cache=sampleCache(field,o),s=field.spacing;
  const emit=(a:Vertex,b:Vertex,c:Vertex,direction:Vec3)=>{
@@ -43,11 +44,14 @@ export function meshChunk(field:MaterialSampler,o:Vec3):MeshData{
   // field normal at every shared vertex, not from individual triangle faces.
   for(const v of [a,b,c]){
    const t=Math.max(0,Math.min(1,(v.n[2]-.05)/.75));
-   const a=v.w[0]/TOTAL,b=v.w[1]/TOTAL,base=1-a-b;
-   const r=(.27*(1-t)+.22*t)*base+.43*a+.18*b,g=(.16*(1-t)+.44*t)*base+.30*a+.33*b,bv=(.09*(1-t)+.16*t)*base+.12*a+.54*b;
+   const weights=Array.from({length:MAX_MATERIALS},(_,i)=>(v.w[i]??0)/TOTAL),a=weights[0],b=weights[1],real=weights.slice(2).reduce((sum,w)=>sum+w,0),base=Math.max(0,1-a-b-real),fallback=base+real;
+   atlasWeights0.push(...weights.slice(0,4));atlasWeights1.push(...weights.slice(4,8));
+   const r=(.27*(1-t)+.22*t)*fallback+.43*a+.18*b,g=(.16*(1-t)+.44*t)*fallback+.30*a+.33*b,bv=(.09*(1-t)+.16*t)*fallback+.12*a+.54*b;
    positions.push(...v.p);normals.push(...v.n);colors.push(r,g,bv);
+   atlasBaseColors.push((.27*(1-t)+.22*t)*base+.43*a+.18*b,(.16*(1-t)+.44*t)*base+.30*a+.33*b,(.09*(1-t)+.16*t)*base+.12*a+.54*b);
    maskColors.push(r*(1-v.mask)+.9*v.mask,g*(1-v.mask)+.12*v.mask,bv*(1-v.mask)+.65*v.mask);
-   weightColors.push(.12*base+.7*a+.1*b,.12*base+.36*a+.35*b,.12*base+.08*a+.8*b);
+   const palette=[[.7,.36,.08],[.1,.35,.8],[.9,.25,.25],[.25,.8,.25],[.8,.7,.2],[.6,.25,.8],[.2,.7,.8],[.9,.5,.5]];
+   weightColors.push(...[0,1,2].map(c=>.12*base+weights.reduce((sum,w,i)=>sum+w*palette[i][c],0)));
   }
  };
  for(let x=0;x<BLOCK;x++)for(let y=0;y<BLOCK;y++)for(let z=0;z<BLOCK;z++){
@@ -67,7 +71,7 @@ export function meshChunk(field:MaterialSampler,o:Vec3):MeshData{
    // Deterministic fallback at stationary points of the implicit field.
    const n:Vec3=length>1e-10?[g[0]/length,g[1]/length,g[2]/length]:[0,0,1];
    const wa=field.materialSample?.([o[0]+local[i][0],o[1]+local[i][1],o[2]+local[i][2]])??EMPTY,wb=field.materialSample?.([o[0]+local[j][0],o[1]+local[j][1],o[2]+local[j][2]])??EMPTY;
-   const w:Weights=[wa[0]+(wb[0]-wa[0])*t,wa[1]+(wb[1]-wa[1])*t];
+   const w:Weights=Array.from({length:Math.max(wa.length,wb.length)},(_,k)=>(wa[k]??0)+((wb[k]??0)-(wa[k]??0))*t);
    const ma=field.protectionSample?.([o[0]+local[i][0],o[1]+local[i][1],o[2]+local[i][2]])??0,mb=field.protectionSample?.([o[0]+local[j][0],o[1]+local[j][1],o[2]+local[j][2]])??0;
    const vertex={p,n,w,mask:ma+(mb-ma)*t};cuts.set(k,vertex);return vertex;
   };
@@ -83,5 +87,5 @@ export function meshChunk(field:MaterialSampler,o:Vec3):MeshData{
    }
   }
  }
- return {positions:new Float32Array(positions),normals:new Float32Array(normals),colors:new Float32Array(colors),maskColors:new Float32Array(maskColors),weightColors:new Float32Array(weightColors)};
+ return {positions:new Float32Array(positions),normals:new Float32Array(normals),colors:new Float32Array(colors),maskColors:new Float32Array(maskColors),weightColors:new Float32Array(weightColors),atlasBaseColors:new Float32Array(atlasBaseColors),atlasWeights0:new Float32Array(atlasWeights0),atlasWeights1:new Float32Array(atlasWeights1)};
 }

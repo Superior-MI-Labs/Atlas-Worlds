@@ -1,8 +1,11 @@
 import * as THREE from "three";
 import {key,DEFAULT_DOMAIN,type WorldDomain,type Vec3,type BrushMode} from "../terrain/field.ts";
 import {MAX_PLACEMENTS,type Placement} from "../composition/placements.ts";
+import {bindingKey,type MaterialBinding,type PlacementBinding} from "../composition/content-binding.ts";
+import type {ResolvedImage} from "../atlas/provider.ts";
+import {AtlasSurfaceMaterial,makeTexture} from "./atlas-surface.ts";
 import type {MeshData} from "../terrain/mesh.ts";
-export type ViewMode="shaded"|"flat"|"wireframe"|"solid"|"overlay"|"mask"|"weights";
+export type ViewMode="shaded"|"flat"|"wireframe"|"solid"|"overlay"|"mask"|"weights"|"textured";
 const ISO=Math.atan(1/Math.sqrt(2)),DEG=Math.PI/180;
 export class Viewport{
  readonly renderer:THREE.WebGLRenderer;
@@ -22,6 +25,9 @@ export class Viewport{
  #viewMode:ViewMode="shaded";
  #meshes=new Map<string,THREE.Mesh<THREE.BufferGeometry,THREE.Material>>();
  #materials={shaded:new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}),flat:new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,flatShading:true}),solid:new THREE.MeshBasicMaterial({vertexColors:true}),wireframe:new THREE.MeshBasicMaterial({color:0x9fe5d6,wireframe:true})};
+ #atlasMaterial=new AtlasSurfaceMaterial();
+ #atlasTextures=new Map<HTMLCanvasElement,THREE.Texture>();
+ #sprites=new Map<string,{key:string;sprite:THREE.Sprite}>();
  #wireOverlay=new THREE.MeshBasicMaterial({color:0x1c3837,wireframe:true,transparent:true,opacity:.65,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
  #ray=new THREE.Raycaster();
  #brush:THREE.Mesh;
@@ -63,10 +69,24 @@ export class Viewport{
   if(!data.positions.length)return;
   const g=new THREE.BufferGeometry();
   g.setAttribute("position",new THREE.BufferAttribute(data.positions,3));g.setAttribute("surfaceColor",new THREE.BufferAttribute(data.colors,3));g.setAttribute("maskColor",new THREE.BufferAttribute(data.maskColors,3));g.setAttribute("weightColor",new THREE.BufferAttribute(data.weightColors,3));g.setAttribute("color",g.getAttribute("surfaceColor"));
+  g.setAttribute("atlasBaseColor",new THREE.BufferAttribute(data.atlasBaseColors,3));g.setAttribute("atlasWeights0",new THREE.BufferAttribute(data.atlasWeights0,4));g.setAttribute("atlasWeights1",new THREE.BufferAttribute(data.atlasWeights1,4));
   g.setAttribute("normal",new THREE.BufferAttribute(data.normals,3));g.computeBoundingSphere();
   const mesh=new THREE.Mesh(g,this.#materials.shaded);const wire=new THREE.Mesh(g,this.#wireOverlay);wire.renderOrder=1;mesh.add(wire);this.#meshes.set(k,mesh);this.#scene.add(mesh);this.#applyView(mesh);
  }
- placements(items:readonly Placement[]){const matrix=new THREE.Matrix4();this.#markers.count=items.length;for(let i=0;i<items.length;i++){const [x,y,z]=items[i].position;matrix.makeRotationX(Math.PI/2);matrix.setPosition(x,y,z+.325);this.#markers.setMatrixAt(i,matrix);}this.#markers.instanceMatrix.needsUpdate=true;}
+ #texture(image:ResolvedImage){let t=this.#atlasTextures.get(image.canvas);if(!t){t=makeTexture(image);this.#atlasTextures.set(image.canvas,t);}return t;}
+ atlasMaterials(bindings:readonly MaterialBinding[],lookup:(b:MaterialBinding)=>ResolvedImage|undefined){this.#atlasMaterial.update(bindings,b=>{const image=lookup(b);return image?this.#texture(image):undefined;});}
+ placements(items:readonly Placement[],lookup:(b:PlacementBinding)=>ResolvedImage|undefined=()=>undefined){
+  const matrix=new THREE.Matrix4(),keep=new Set<string>();let count=0;
+  for(const item of items){const [x,y,z]=item.position,b=item.definition;
+   if(typeof b==="string"){matrix.makeRotationX(Math.PI/2);matrix.setPosition(x,y,z+.325);this.#markers.setMatrixAt(count++,matrix);continue;}
+   const image=lookup(b);if(!image)continue;
+   keep.add(item.id);const k=bindingKey(b),old=this.#sprites.get(item.id);let sprite=old?.sprite;
+   if(!old||old.key!==k){if(old){this.#scene.remove(old.sprite);old.sprite.material.dispose();}sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:this.#texture(image),transparent:true,alphaTest:.02,depthWrite:false}));this.#scene.add(sprite);this.#sprites.set(item.id,{key:k,sprite});}
+   sprite!.center.set(...image.pivot);sprite!.position.set(x,y,z);sprite!.scale.set(b.height_m*image.canvas.width/image.canvas.height,b.height_m,1);
+  }
+  for(const [id,p] of this.#sprites)if(!keep.has(id)){this.#scene.remove(p.sprite);p.sprite.material.dispose();this.#sprites.delete(id);}
+  this.#markers.count=count;this.#markers.instanceMatrix.needsUpdate=true;this.canvas.dataset.sprites=String(this.#sprites.size);
+ }
  pick(clientX:number,clientY:number):Vec3|null{
   const rect=this.canvas.getBoundingClientRect();if(this.rotating||!rect.width||!rect.height)return null;
   if(clientX<rect.left||clientX>rect.right||clientY<rect.top||clientY>rect.bottom)return null;
@@ -79,7 +99,7 @@ export class Viewport{
   this.#brush.position.set(...point);this.#brush.quaternion.copy(this.#camera.quaternion);this.#brush.scale.setScalar(radius);
   (this.#brush.material as THREE.MeshBasicMaterial).color.set({add:0x9af6d9,carve:0xffa58f,smooth:0xb3c9ff,flatten:0xf1d19c,paint:0xc2a4ff,scatter:0xe9a64a,grab:0xffe6a3,mask:0xe898dd,unmask:0xbad7df,inflate:0x9af6d9,deflate:0xffa58f,trim:0xf1d19c,pinch:0xc2a4ff,roughen:0xf0b77e}[mode]);
  }
- #applyView(mesh:THREE.Mesh<THREE.BufferGeometry,THREE.Material>){mesh.material=this.#materials[this.#viewMode==="overlay"?"shaded":this.#viewMode==="mask"||this.#viewMode==="weights"?"solid":this.#viewMode];mesh.geometry.setAttribute("color",mesh.geometry.getAttribute(this.#viewMode==="mask"?"maskColor":this.#viewMode==="weights"?"weightColor":"surfaceColor"));mesh.children[0].visible=this.#viewMode==="overlay";}
+ #applyView(mesh:THREE.Mesh<THREE.BufferGeometry,THREE.Material>){mesh.material=this.#viewMode==="textured"?this.#atlasMaterial.material:this.#materials[this.#viewMode==="overlay"?"shaded":this.#viewMode==="mask"||this.#viewMode==="weights"?"solid":this.#viewMode];mesh.geometry.setAttribute("color",mesh.geometry.getAttribute(this.#viewMode==="mask"?"maskColor":this.#viewMode==="weights"?"weightColor":this.#viewMode==="textured"?"atlasBaseColor":"surfaceColor"));mesh.children[0].visible=this.#viewMode==="overlay";}
  setMode(mode:ViewMode){this.#viewMode=mode;for(const m of this.#meshes.values())this.#applyView(m);this.canvas.dataset.viewMode=mode;this.draw();}
  showBounds(show:boolean){this.#showBounds=show;this.#bounds.visible=show;this.draw();}
  setDomain(domain:WorldDomain){
