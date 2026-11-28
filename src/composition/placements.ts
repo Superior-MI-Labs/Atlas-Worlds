@@ -4,7 +4,9 @@ import {contextInfluence,inclination} from "./spatial-context.ts";
 import {latticeHash,patternInfluence,smoothstep} from "./spatial-pattern.ts";
 // A local qualification marker is deliberately not a published Atlas asset.
 export const MAX_PLACEMENTS=1024;
-export type Placement=Readonly<{id:string;definition:PlacementBinding;position:Vec3}>;
+export type Placement=Readonly<{id:string;definition:PlacementBinding;position:Vec3;yaw_deg?:number;scale?:number}>;
+export const normalizeYaw=(v:number)=>((v%360)+360)%360;
+export function validTransform(p:Pick<Placement,"yaw_deg"|"scale">){return (p.yaw_deg===undefined||Number.isFinite(p.yaw_deg)&&p.yaw_deg>=0&&p.yaw_deg<360)&&(p.scale===undefined||Number.isFinite(p.scale)&&p.scale>=.25&&p.scale<=4);}
 export type Scatter=Readonly<{operation:"place"|"remove";density:number;spacing_m:number;asset?:SpriteBinding}>;
 type Edit={before:Placement|null;after:Placement|null};
 export type PlacementPatch=Map<string,Edit>;
@@ -17,11 +19,11 @@ export function validateScatter(p:Scatter){
  if(p.asset!==undefined){assert(p.operation==="place","Removal does not select an asset");validatePlacementBinding(p.asset);assert(typeof p.asset!=="string","Invalid sprite selection");}
 }
 function copy(p:Placement):Placement{return Object.freeze({...p,definition:copyPlacementBinding(p.definition),position:Object.freeze([...p.position] as [number,number,number])});}
-const same=(a:Placement|null,b:Placement|null)=>a===b||!!a&&!!b&&a.id===b.id&&bindingKey(a.definition)===bindingKey(b.definition)&&a.position.every((v,i)=>v===b.position[i]);
+const same=(a:Placement|null,b:Placement|null)=>a===b||!!a&&!!b&&a.id===b.id&&bindingKey(a.definition)===bindingKey(b.definition)&&a.position.every((v,i)=>v===b.position[i])&&(a.yaw_deg??0)===(b.yaw_deg??0)&&(a.scale??1)===(b.scale??1);
 export function legacyAnchorMatches(p:Placement,domain:WorldDomain){const m=/^marker:(-?\d+),(-?\d+),(-?\d+)$/.exec(p.id);if(!m)return false;const z=p.position[2]/domain.spacing;return z>=Number(m[3])-1e-10&&z<=Number(m[3])+1+1e-10;}
 function valid(p:Placement,domain:WorldDomain){
  const spacing=domain.spacing;
- if(!p||typeof p!=="object"||Object.keys(p).length!==3||typeof p.id!=="string"||!Array.isArray(p.position)||p.position.length!==3||!domain.contains(p.position,true))return false;
+ if(!p||typeof p!=="object"||!Object.keys(p).every(k=>["id","definition","position","yaw_deg","scale"].includes(k))||!validTransform(p)||typeof p.id!=="string"||!Array.isArray(p.position)||p.position.length!==3||!domain.contains(p.position,true))return false;
  try{validatePlacementBinding(p.definition);}catch{return false;}
  const [x,y]=p.position.map(v=>v/spacing);
  if(/^instance:[1-9]\d{0,8}$/.test(p.id))return Math.abs(x-Math.round(x))<1e-10&&Math.abs(y-Math.round(y))<1e-10;

@@ -131,7 +131,7 @@ function sync(){
  button("insertRegion").disabled=locked||!region;button("clearRegion").disabled=locked||!region;
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(!selecting&&!dynamic&&b.dataset.mode===mode));}
 }
-function render(){updateInspector();view.brush(hover,selecting?world.spacing*.5:radius(),mode);view.draw();sync();}
+function render(){const selected=selecting?world.placements(false).find(p=>p.id===selectedInstance):undefined;view.selectInstance(selected);byId("selectedObject").textContent=selected?provider.name(selected.definition):"No object selected";for(const id of ["objectYaw","objectScale","applyObjectTransform","duplicateObject","deleteObject"])byId<HTMLInputElement>(id).disabled=!selected||loading||world.active||movePointer!==null;if(selected&&byId("objectYaw")!==document.activeElement&&byId("objectScale")!==document.activeElement){byId<HTMLInputElement>("objectYaw").value=String(selected.yaw_deg??0);byId<HTMLInputElement>("objectScale").value=String(selected.scale??1);}updateInspector();view.brush(hover,selecting?world.spacing*.5:radius(),mode);view.draw();sync();}
 function dab(p:Vec3|null){if(!p){world.breakStroke();return;}remesh(world.dab(p));status.textContent="Preview · release to keep your stroke";}
 function finish(commit:boolean){
  if(!world.active)return;
@@ -282,6 +282,8 @@ function bind(){
  meshDetail.onchange=()=>{if(world.active||loading)return;remesh(world.domain.chunks);status.textContent="Render detail changed · editing resolution preserved";render();};
  viewMode.onchange=()=>navigate(()=>view.setMode(viewMode.value as ViewMode));boundsToggle.onchange=()=>navigate(()=>view.showBounds(boundsToggle.checked));
  button("clearMask").onclick=()=>{if(world.active||loading)return;remesh(world.clearProtection());status.textContent="Protection cleared";render();};
+ const editSelected=(operation:"transform"|"duplicate"|"delete")=>{if(!selectedInstance||loading||world.active||movePointer!==null)return;try{const id=world.editInstance(selectedInstance,operation,{yaw_deg:Number(byId<HTMLInputElement>("objectYaw").value),scale:Number(byId<HTMLInputElement>("objectScale").value)});selectedInstance=operation==="delete"?null:id;remesh([]);status.textContent=operation==="transform"?"Object transformed":operation==="duplicate"?"Object duplicated":"Object removed";}catch(e){status.textContent=e instanceof Error?e.message:String(e);}render();};
+ button("applyObjectTransform").onclick=()=>editSelected("transform");button("duplicateObject").onclick=()=>editSelected("duplicate");button("deleteObject").onclick=()=>editSelected("delete");
  button("selectTool").onclick=()=>{if(world.active||loading)return;selecting=true;singlePlacement=false;selectedInstance=null;dynamic=false;status.textContent="Select an object, then drag to move";render();};
  button("dynamicBrush").onclick=()=>{if(world.active||loading)return;selecting=false;singlePlacement=false;dynamic=true;mode=dynamicMode.value as BrushMode;byId<HTMLDetailsElement>("paintPanel").open=true;status.textContent="Dynamic Brush · configure operations and paint";render();};
  dynamicMode.onchange=()=>{if(!dynamic||world.active||loading)return;mode=dynamicMode.value as BrushMode;render();};

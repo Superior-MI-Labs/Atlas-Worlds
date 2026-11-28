@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import {viewIndex} from "./directional.ts";
 import {key,DEFAULT_DOMAIN,type WorldDomain,type Vec3,type BrushMode} from "../terrain/field.ts";
 import {MAX_PLACEMENTS,type Placement} from "../composition/placements.ts";
 import {bindingKey,type MaterialBinding,type PlacementBinding} from "../composition/content-binding.ts";
@@ -30,7 +31,8 @@ export class Viewport{
  #atlasMaterial=new AtlasSurfaceMaterial();
  #atlasTextures=new Map<HTMLCanvasElement,THREE.Texture>();
  #markerIds:string[]=[];
- #sprites=new Map<string,{key:string;sprite:THREE.Sprite}>();
+ #sprites=new Map<string,{key:string;sprite:THREE.Sprite;image:ResolvedImage;height:number;yaw:number}>();
+ #selection=new THREE.Mesh(new THREE.RingGeometry(.85,1,48),new THREE.MeshBasicMaterial({color:0x96f0d0,side:THREE.DoubleSide,depthTest:false,transparent:true,opacity:.85}));
  #wireOverlay=new THREE.MeshBasicMaterial({color:0x1c3837,wireframe:true,transparent:true,opacity:.65,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
  #ray=new THREE.Raycaster();
  #brush:THREE.Mesh;
@@ -44,7 +46,7 @@ export class Viewport{
   this.#scene.add(new THREE.HemisphereLight(0xf2f8ff,0x7e7463,2.0));
   const sun=new THREE.DirectionalLight(0xfff0d5,2.5);sun.position.set(-30,-20,50);this.#scene.add(sun);
   this.#brush=new THREE.Mesh(new THREE.RingGeometry(.96,1,64),new THREE.MeshBasicMaterial({color:0x9af6d9,side:THREE.DoubleSide,depthTest:false,transparent:true,opacity:.95}));
-  this.#brush.visible=false;this.#brush.renderOrder=100;this.#scene.add(this.#brush);
+  this.#brush.visible=false;this.#brush.renderOrder=100;this.#scene.add(this.#brush);this.#selection.visible=false;this.#selection.renderOrder=101;this.#scene.add(this.#selection);
   this.#markers.count=0;this.#markers.frustumCulled=false;this.#scene.add(this.#markers);
   this.#bounds.visible=false;this.#scene.add(this.#bounds);this.#regionBox.visible=false;this.#scene.add(this.#regionBox);this.setDomain(DEFAULT_DOMAIN);
  }
@@ -59,7 +61,7 @@ export class Viewport{
   this.#camera.lookAt(this.#target);
   const aspect=Math.max(1,this.canvas.clientWidth)/Math.max(1,this.canvas.clientHeight);
   Object.assign(this.#camera,{left:-this.#height*aspect/2,right:this.#height*aspect/2,top:this.#height/2,bottom:-this.#height/2});
-  this.#camera.updateProjectionMatrix();this.#camera.updateMatrixWorld(true);
+  this.#camera.updateProjectionMatrix();this.#camera.updateMatrixWorld(true);this.#updateViews();
  }
  resize(){
   const w=this.canvas.clientWidth,h=this.canvas.clientHeight;if(!w||!h)return;
@@ -81,15 +83,25 @@ export class Viewport{
  placements(items:readonly Placement[],lookup:(b:PlacementBinding)=>ResolvedImage|undefined=()=>undefined){
   const matrix=new THREE.Matrix4(),keep=new Set<string>();let count=0;this.#markerIds=[];
   for(const item of items){const [x,y,z]=item.position,b=item.definition;
-   if(typeof b==="string"){this.#markerIds.push(item.id);matrix.makeRotationX(Math.PI/2);matrix.setPosition(x,y,z+.325);this.#markers.setMatrixAt(count++,matrix);continue;}
+   if(typeof b==="string"){this.#markerIds.push(item.id);matrix.makeRotationX(Math.PI/2);matrix.scale(new THREE.Vector3().setScalar(item.scale??1));matrix.setPosition(x,y,z+.325*(item.scale??1));this.#markers.setMatrixAt(count++,matrix);continue;}
    const image=lookup(b);if(!image)continue;
    keep.add(item.id);const k=bindingKey(b),old=this.#sprites.get(item.id);let sprite=old?.sprite;
-   if(!old||old.key!==k){if(old){this.#scene.remove(old.sprite);old.sprite.material.dispose();}sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:this.#texture(image),transparent:true,alphaTest:.02,depthWrite:false}));this.#scene.add(sprite);this.#sprites.set(item.id,{key:k,sprite});}
-   sprite!.center.set(...image.pivot);sprite!.position.set(x,y,z);sprite!.scale.set(b.height_m*image.canvas.width/image.canvas.height,b.height_m,1);
+   if(!old||old.key!==k){if(old){this.#scene.remove(old.sprite);old.sprite.material.dispose();}sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:this.#texture(image),transparent:true,alphaTest:.02,depthWrite:false}));this.#scene.add(sprite);this.#sprites.set(item.id,{key:k,sprite,image,height:b.height_m,yaw:0});}
+   sprite!.position.set(x,y,z);const entry=this.#sprites.get(item.id)!;entry.image=image;entry.height=b.height_m*(item.scale??1);entry.yaw=item.yaw_deg??0;
   }
   for(const [id,p] of this.#sprites)if(!keep.has(id)){this.#scene.remove(p.sprite);p.sprite.material.dispose();this.#sprites.delete(id);}
-  this.#markers.count=count;this.#markers.instanceMatrix.needsUpdate=true;if(count)this.#markers.computeBoundingSphere();this.canvas.dataset.sprites=String(this.#sprites.size);
+  this.#markers.count=count;this.#markers.instanceMatrix.needsUpdate=true;if(count)this.#markers.computeBoundingSphere();this.canvas.dataset.sprites=String(this.#sprites.size);this.#updateViews();
  }
+ #updateViews(){
+  const indices:number[]=[];
+  for(const {sprite,image,height,yaw} of this.#sprites.values()){
+   const index=image.views?viewIndex(this.#yaw/DEG,yaw,image.views.length):0,frame=image.views?.[index]??image,map=this.#texture(frame);
+   if(sprite.material.map!==map){sprite.material.map=map;sprite.material.needsUpdate=true;}
+   sprite.center.set(...frame.pivot);sprite.scale.set(height*frame.canvas.width/frame.canvas.height,height,1);indices.push(index);
+  }
+  this.canvas.dataset.spriteViews=indices.join(",");
+ }
+ selectInstance(p:Placement|undefined){this.#selection.visible=!!p;if(p){this.#selection.position.set(...p.position);this.#selection.scale.setScalar(Math.max(.4,(p.scale??1)*.6));}}
  pickInstance(clientX:number,clientY:number):string|null{
   const rect=this.canvas.getBoundingClientRect();if(this.rotating||!rect.width||!rect.height)return null;
   this.#ray.setFromCamera(new THREE.Vector2((clientX-rect.left)/rect.width*2-1,1-(clientY-rect.top)/rect.height*2),this.#camera);

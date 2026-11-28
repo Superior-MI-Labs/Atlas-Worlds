@@ -7,10 +7,10 @@ type Catalog={schema:string;packs:unknown[];assets:Asset[];concepts?:unknown[]};
 type Locator={path:string;archive_sha256:string;reference:{kind:"asset";id:string;archive_sha256?:string}};
 type Member={async(kind:"blob"):Promise<Blob>};
 type TextureInfo={path:string;width_px:number;height_px:number;color_space?:string};
-type SDK={VisualAtlasZip:{referenceLocator(index:Catalog,ref:{kind:"asset";id:string;archive_sha256?:string}):Locator|null;readPublishedReference(locator:Locator,options:unknown):Promise<{value:Asset;zip:{file(path:string):Member|null};resolved:{pack:{textures:Record<string,TextureInfo>}}}>};VisualAtlasCollections:{rankRelated(source:Asset,candidates:Asset[],options:unknown):{id:string;score:number;shared:string[]}[]};JSZip:unknown};
+type SDK={VisualAtlasZip:{referenceLocator(index:Catalog,ref:{kind:"asset";id:string;archive_sha256?:string}):Locator|null;readPublishedReference(locator:Locator,options:unknown):Promise<{value:Asset;zip:{file(path:string):Member|null};resolved:{pack:{textures:Record<string,TextureInfo>;assets:Asset[]}}}>};VisualAtlasCollections:{rankRelated(source:Asset,candidates:Asset[],options:unknown):{id:string;score:number;shared:string[]}[]};JSZip:unknown};
 const sdk=()=>{const s=globalThis as unknown as SDK;assert(s.VisualAtlasZip&&s.VisualAtlasCollections&&s.JSZip,"Atlas SDK unavailable");return s;};
 export type CatalogCandidate={id:string;name:string;role:"material"|"sprite";source:Asset};
-export type ResolvedImage={canvas:HTMLCanvasElement;name:string;pivot:readonly [number,number];license:string;repeat:readonly [string,string];suggestedCoverage?:readonly [number,number];suggestedHeight?:number};
+export type ResolvedImage={canvas:HTMLCanvasElement;name:string;pivot:readonly [number,number];license:string;repeat:readonly [string,string];suggestedCoverage?:readonly [number,number];suggestedHeight?:number;views?:readonly ResolvedImage[];elevation_deg?:number};
 const finitePositive=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)&&v>0;
 function role(a:Asset):"material"|"sprite"|null{
  if(a.legacy||a.discovery==="hidden"||a.kind!=="region")return null;
@@ -56,7 +56,8 @@ export class AtlasProvider{
    const s=sdk(),loc=s.VisualAtlasZip.referenceLocator(await this.catalog(),ref);assert(loc&&loc.archive_sha256===ref.archive_sha256,"Pinned Atlas archive unavailable");
    const result=await s.VisualAtlasZip.readPublishedReference(loc,{base:CATALOG_URL,JSZip:s.JSZip,Collections:s.VisualAtlasCollections});
    const a=result.value;assert(a.id===ref.id&&role(a)===kind,"Atlas representation is unsupported by this editor");
-   assert(typeof a.texture==="string"&&Array.isArray(a.rect_px)&&a.rect_px.length===4&&a.rect_px.every(Number.isSafeInteger)&&!a.trim_offset_px&&!a.nine_slice_px,"Unsupported region geometry");
+   const decode=async(a:Asset):Promise<ResolvedImage>=>{
+   assert(a.kind==="region"&&typeof a.texture==="string"&&Array.isArray(a.rect_px)&&a.rect_px.length===4&&a.rect_px.every(Number.isSafeInteger)&&!a.trim_offset_px&&!a.nine_slice_px,"Unsupported region geometry");
    const [x,y,w,h]=a.rect_px,t=result.resolved.pack.textures[a.texture];
    assert(t&&/\.(png|jpe?g|webp)$/i.test(t.path)&&Number.isSafeInteger(t.width_px)&&Number.isSafeInteger(t.height_px)&&t.width_px>0&&t.height_px>0&&t.width_px<=4096&&t.height_px<=4096&&x>=0&&y>=0&&w>0&&h>0&&x+w<=t.width_px&&y+h<=t.height_px,"Unsupported Atlas image size or region");
    assert(!a.logical_size_px||a.logical_size_px[0]===w&&a.logical_size_px[1]===h,"Unsupported logical sprite canvas");
@@ -67,8 +68,16 @@ export class AtlasProvider{
     const repeat=a.material?.repeat_intent??["clamp","clamp"];assert(repeat.length===2&&repeat.every(v=>["repeat","clamp","mirror"].includes(v)),"Unsupported texture repeat");
     const coverage=a.material?.suggested_coverage_m;
     const value:ResolvedImage={canvas,name:String(a.name??a.id),pivot,license:a.license,repeat:[repeat[0],repeat[1]],...(Array.isArray(coverage)&&coverage.length===2&&coverage.every(finitePositive)?{suggestedCoverage:[coverage[0],coverage[1]] as const}:{}),...(finitePositive(a.spatial?.height_ft)?{suggestedHeight:a.spatial!.height_ft*.3048}:{})};
-    this.#images.set(key,value);return value;
+    return value;
    }finally{URL.revokeObjectURL(url);}
+   };
+   const root=await decode(a),profile=a.spatial?.views as {assets?:string[];elevation_deg?:number}|undefined;
+   if(kind==="sprite"&&profile){
+    assert(Array.isArray(profile.assets)&&[4,6,8].includes(profile.assets.length)&&profile.assets[0]===a.id&&new Set(profile.assets).size===profile.assets.length&&Number.isFinite(profile.elevation_deg),"Invalid directional profile");
+    const views=[root];for(const id of profile.assets.slice(1)){const member=result.resolved.pack.assets.find(x=>x.id===id);assert(member,"Directional asset missing from exact archive");views.push(await decode(member));}
+    root.views=views.map(x=>({...x}));root.elevation_deg=profile.elevation_deg;
+   }
+   this.#images.set(key,root);return root;
   })();
   this.#loading.set(key,work);try{return await work;}finally{this.#loading.delete(key);}
  }
