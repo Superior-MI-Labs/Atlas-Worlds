@@ -124,6 +124,50 @@ with sync_playwright() as p:
     assert int(stats.get_attribute("data-edited"))>0 and int(stats.get_attribute("data-painted"))>0
     page.locator("#viewMode").select_option("shaded")
     page.screenshot(path="/tmp/atlas-worlds-foundation.png")
+    controls=browser.new_page(viewport={"width":1280,"height":850});controls.on("pageerror",lambda e:errors.append(str(e)))
+    controls.goto("http://127.0.0.1:4173/");controls.wait_for_function("document.querySelector('#status').textContent.startsWith('Ready')")
+    cv=controls.locator("#view");cs=controls.locator("#stats");cb=cv.bounding_box();cx=cb["x"]+cb["width"]*.5;cy=cb["y"]+cb["height"]*.5
+    def terrain_samples():
+        with controls.expect_download() as dl:controls.locator("#save").click()
+        return json.loads(Path(dl.value.path()).read_text())["samples"]
+    controls.locator("#strength").fill("100");controls.locator("#falloff").fill("0")
+    controls.locator('[data-mode="lower"]').click();controls.mouse.click(cx,cy);expected_lower=terrain_samples()
+    assert expected_lower
+    controls.locator("#undo").click();controls.locator('[data-mode="add"]').click()
+    controls.keyboard.down("Control");controls.mouse.click(cx,cy);controls.keyboard.up("Control")
+    assert terrain_samples()==expected_lower and controls.locator('[data-mode="add"]').get_attribute("aria-pressed")=="true"
+    controls.locator("#undo").click();controls.mouse.click(cx,cy)
+    controls.locator('[data-mode="smooth"]').click();controls.mouse.click(cx,cy);expected_smooth=terrain_samples()
+    controls.locator("#undo").click();controls.locator('[data-mode="add"]').click()
+    controls.keyboard.down("Shift");controls.mouse.move(cx,cy);controls.mouse.down();controls.keyboard.up("Shift")
+    assert cv.get_attribute("data-brush-mode")=="smooth"
+    controls.mouse.up();assert terrain_samples()==expected_smooth
+    controls.keyboard.down("Alt");controls.mouse.click(cx,cy);controls.keyboard.up("Alt");assert int(cs.get_attribute("data-masked"))>0
+    controls.keyboard.down("Control");controls.keyboard.down("Alt");controls.mouse.click(cx,cy);controls.keyboard.up("Alt");controls.keyboard.up("Control")
+    assert cs.get_attribute("data-masked")=="0" and controls.locator('[data-mode="add"]').get_attribute("aria-pressed")=="true"
+    controls.locator("#radius").fill("3");controls.locator("#falloff").fill("50");controls.locator("#strength").fill("50")
+    controls.mouse.move(cx,cy);initial_height=cv.get_attribute("data-height");inner=float(cv.get_attribute("data-brush-inner-radius"))
+    for modifier,selector,value in [("Control","#radius","4"),("Shift","#falloff","60"),("Alt","#strength","60")]:
+        controls.keyboard.down(modifier);controls.mouse.wheel(0,-100)
+        controls.wait_for_function("(a)=>document.querySelector(a[0]).value===a[1]",arg=[selector,value])
+        controls.keyboard.up(modifier);assert cv.get_attribute("data-height")==initial_height
+    assert float(cv.get_attribute("data-brush-inner-radius"))<4
+    controls.locator("#radius").fill("3");controls.mouse.move(cx,cy);assert float(cv.get_attribute("data-brush-inner-radius"))<inner
+    yaw=float(cv.get_attribute("data-yaw"));pitch=float(cv.get_attribute("data-pitch"))
+    controls.mouse.move(cx,cy);controls.mouse.down(button="right");controls.mouse.move(cx+100,cy+40,steps=4);controls.mouse.up(button="right")
+    assert abs(float(cv.get_attribute("data-yaw"))-yaw)>45 and float(cv.get_attribute("data-pitch"))>pitch+15
+    controls.locator("#home").click();cv.focus()
+    start=json.loads(cv.get_attribute("data-target"));controls.keyboard.down("w")
+    controls.wait_for_function("(a)=>JSON.parse(document.querySelector('#view').dataset.target)[0]<a-.05",arg=start[0])
+    controls.keyboard.up("w");after=json.loads(cv.get_attribute("data-target"));assert after[1]>start[1] and after[2]==start[2]
+    controls.wait_for_timeout(120);assert json.loads(cv.get_attribute("data-target"))==after
+    controls.keyboard.down("Shift");controls.keyboard.down("d")
+    controls.wait_for_function("(a)=>JSON.parse(document.querySelector('#view').dataset.target)[0]>a+.05",arg=after[0])
+    controls.keyboard.up("d");controls.keyboard.up("Shift");assert json.loads(cv.get_attribute("data-target"))[1]>after[1]
+    before_pitch=float(cv.get_attribute("data-pitch"));controls.keyboard.press("r")
+    controls.wait_for_function("document.querySelector('#view').dataset.rotating==='false'")
+    assert abs(float(cv.get_attribute("data-pitch"))-before_pitch-15)<.01
+    controls.close()
     page.set_viewport_size({"width":390,"height":844})
     page.wait_for_function("document.querySelector('#view').clientWidth>300")
     page.locator("#terrainTool").click();assert page.locator('[data-mode="add"]').is_visible()
