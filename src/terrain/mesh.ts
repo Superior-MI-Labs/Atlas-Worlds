@@ -1,4 +1,4 @@
-import {BLOCK,MIN,MAX,assert,type Vec3,type Sampler} from "./field.ts";
+import {BLOCK,MIN,MAX,assert,sampleGradient,type Vec3,type Sampler} from "./field.ts";
 const CORNERS:Vec3[]=Array.from({length:8},(_,i)=>[i&1,(i>>1)&1,(i>>2)&1]);
 const TETS=[[0,1,3,7],[0,1,5,7],[0,2,3,7],[0,2,6,7],[0,4,5,7],[0,4,6,7]];
 const sub=(a:Vec3,b:Vec3):Vec3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
@@ -23,8 +23,7 @@ function sampleCache(field:Sampler,o:Vec3){
  }
  function gradient(x:number,y:number,z:number):Vec3{
   const i=slot(x,y,z),old=gradients[i];if(old)return old;
-  const span=(axis:number,v:number)=>field.spacing*((o[axis]+v===MIN[axis]||o[axis]+v===MAX[axis])?1:2);
-  const g:Vec3=[(get(x+1,y,z)-get(x-1,y,z))/span(0,x),(get(x,y+1,z)-get(x,y-1,z))/span(1,y),(get(x,y,z+1)-get(x,y,z-1))/span(2,z)];
+  const g=sampleGradient(p=>get(p[0]-o[0],p[1]-o[1],p[2]-o[2]),[o[0]+x,o[1]+y,o[2]+z],field.spacing);
   gradients[i]=g;return g;
  }
  return {get,gradient};

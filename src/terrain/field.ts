@@ -1,3 +1,5 @@
+import {patternInfluence,smoothstep,validatePattern,type SpatialPattern} from "../composition/spatial-pattern.ts";
+import {contextInfluence,inclination,validateContext,type ContextMask} from "../composition/spatial-context.ts";
 export type Vec3 = readonly [number,number,number];
 export type Sample = {point:Vec3; before:number; after:number};
 export type Patch = Map<string,Sample>;
@@ -14,18 +16,24 @@ for(let x=MIN[0];x<MAX[0];x+=BLOCK)
   for(let z=MIN[2];z<MAX[2];z+=BLOCK)chunkOrigins.push(Object.freeze([x,y,z] as const));
 Object.freeze(chunkOrigins);
 const blockKey=(p:Vec3)=>key([Math.floor(p[0]/BLOCK),Math.floor(p[1]/BLOCK),Math.floor(p[2]/BLOCK)]);
+// Shared bounded central/one-sided gradient stencil; callers can cache samples.
+export function sampleGradient(sample:(p:Vec3)=>number,p:Vec3,spacing:number):Vec3{
+ const axis=(i:number)=>{const a=[...p] as [number,number,number],b=[...p] as [number,number,number];a[i]=Math.max(MIN[i],p[i]-1);b[i]=Math.min(MAX[i],p[i]+1);return (sample(b)-sample(a))/((b[i]-a[i])*spacing);};
+ return [axis(0),axis(1),axis(2)];
+}
 export interface Sampler {readonly spacing:number; sample(p:Vec3):number;}
 export type BrushMode="add"|"carve"|"smooth"|"flatten";
-export type BrushSettings=Readonly<{strength:number;falloff:number}>;
+export type BrushSettings=Readonly<{strength:number;falloff:number;pattern?:SpatialPattern;context?:ContextMask}>;
 export const DEFAULT_BRUSH:BrushSettings=Object.freeze({strength:1,falloff:0});
 export function validateBrush(spacing:number,radius:number,mode:BrushMode,settings:BrushSettings){
  assert(Number.isFinite(radius)&&radius>=spacing&&radius<=8*spacing&&["add","carve","smooth","flatten"].includes(mode),"Invalid brush");
  assert(Number.isFinite(settings.strength)&&settings.strength>0&&settings.strength<=1&&Number.isFinite(settings.falloff)&&settings.falloff>=0&&settings.falloff<=1,"Invalid brush settings");
+ if(settings.context!==undefined)validateContext(settings.context);
+ if(settings.pattern!==undefined){validatePattern(settings.pattern);assert(settings.pattern.scale_m>=2*spacing,"Spatial pattern scale below sample resolution");}
 }
 export function validateCenter(center:Vec3,spacing:number){
  assert(Array.isArray(center)&&center.length===3&&center.every((v,i)=>Number.isFinite(v)&&v>=MIN[i]*spacing&&v<=MAX[i]*spacing),"Invalid brush center");
 }
-const smoothstep=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const NEIGHBORS:Vec3[]=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 type SavedSample=[number,number,number,number];
 export type FieldSave={schema:"atlas-worlds-terrain/1";base:"starter-island/1";spacing:number;samples:SavedSample[]};
@@ -60,13 +68,17 @@ export class ScalarField {
   for(let x=lo[0];x<=hi[0];x++)for(let y=lo[1];y<=hi[1];y++)for(let z=lo[2];z<=hi[2];z++){
    const p:Vec3=[x,y,z],distance=Math.hypot(x*this.spacing-center[0],y*this.spacing-center[1],z*this.spacing-center[2]),d=distance-radius;
    if(d>band)continue;
+   const context=settings.context;
+   // Read committed geometry for stable stroke masks, not the evolving preview.
+   const mask=context?contextInfluence(context,{elevation_m:y*this.spacing,inclination_deg:context.inclination_deg?inclination(sampleGradient(q=>this.sample(q),p,this.spacing)):undefined}):1;
+   if(mask===undefined||mask===0)continue;
    const old=this.sample(p,patch);
    let target:number;
    if(mode==="add")target=Math.min(old,d);
    else if(mode==="carve")target=Math.max(old,-d);
    else if(mode==="flatten")target=y*this.spacing-planeY;
    else target=NEIGHBORS.reduce((sum,n)=>sum+this.sample([x+n[0],y+n[1],z+n[2]],patch),0)/NEIGHBORS.length;
-   const weight=settings.strength*(1-settings.falloff*smoothstep(distance/radius));
+   const weight=settings.strength*(1-settings.falloff*smoothstep(distance/radius))*mask*patternInfluence(settings.pattern,[x*this.spacing,y*this.spacing,z*this.spacing]);
    const after=weight===1?target:old+(target-old)*weight;
    if(after!==old)changes.push({point:p,before:patch.get(key(p))?.before??this.sample(p),after});
   }

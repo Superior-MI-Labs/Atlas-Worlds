@@ -15,7 +15,7 @@ export class TerrainWorld{
  begin(mode:BrushMode,radius:number,settings=DEFAULT_BRUSH){
   assert(!this.#stroke,"Stroke already active");
   validateBrush(this.spacing,radius,mode,settings);
-  this.#stroke={mode,radius,settings:{...settings},planeY:null,last:null,patch:new Map()};
+  this.#stroke={mode,radius,settings:{...settings,pattern:settings.pattern?{...settings.pattern}:undefined,context:settings.context?structuredClone(settings.context):undefined},planeY:null,last:null,patch:new Map()};
  }
  snapshot(){assert(!this.#stroke,"Finish the active stroke before saving");return this.#field.snapshot();}
  static restore(raw:unknown){const field=ScalarField.restore(raw),world=new TerrainWorld(field.spacing);world.#field=field;return world;}
