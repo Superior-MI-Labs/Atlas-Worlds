@@ -4,7 +4,9 @@ const TETS=[[0,1,3,7],[0,1,5,7],[0,2,3,7],[0,2,6,7],[0,4,5,7],[0,4,6,7]];
 const sub=(a:Vec3,b:Vec3):Vec3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
 const cross=(a:Vec3,b:Vec3):Vec3=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const dot=(a:Vec3,b:Vec3)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-type Vertex={p:Vec3;n:Vec3};
+import {EMPTY,TOTAL,type Weights} from "../composition/material-weights.ts";
+type MaterialSampler=Sampler&{materialSample?:(p:Vec3)=>Weights};
+type Vertex={p:Vec3;n:Vec3;w:Weights};
 export type MeshData={positions:Float32Array;normals:Float32Array;colors:Float32Array};
 const SIDE=BLOCK+3;
 const slot=(x:number,y:number,z:number)=>((x+1)*SIDE+y+1)*SIDE+z+1;
@@ -28,7 +30,7 @@ function sampleCache(field:Sampler,o:Vec3){
  }
  return {get,gradient};
 }
-export function meshChunk(field:Sampler,o:Vec3):MeshData{
+export function meshChunk(field:MaterialSampler,o:Vec3):MeshData{
  assert(o.every((v,i)=>Number.isInteger(v)&&v%BLOCK===0&&v>=MIN[i]&&v<MAX[i]),"Invalid mesh chunk");
  const positions:number[]=[],normals:number[]=[],colors:number[]=[];
  const points:Vec3[]=[],values:number[]=[],local:Vec3[]=[];
@@ -41,7 +43,8 @@ export function meshChunk(field:Sampler,o:Vec3):MeshData{
   // field normal at every shared vertex, not from individual triangle faces.
   for(const v of [a,b,c]){
    const t=Math.max(0,Math.min(1,(v.n[1]-.05)/.75));
-   positions.push(...v.p);normals.push(...v.n);colors.push(.27*(1-t)+.22*t,.16*(1-t)+.44*t,.09*(1-t)+.16*t);
+   const a=v.w[0]/TOTAL,b=v.w[1]/TOTAL,base=1-a-b;
+   positions.push(...v.p);normals.push(...v.n);colors.push((.27*(1-t)+.22*t)*base+.43*a+.18*b,(.16*(1-t)+.44*t)*base+.30*a+.33*b,(.09*(1-t)+.16*t)*base+.12*a+.54*b);
   }
  };
  for(let x=0;x<BLOCK;x++)for(let y=0;y<BLOCK;y++)for(let z=0;z<BLOCK;z++){
@@ -60,7 +63,9 @@ export function meshChunk(field:Sampler,o:Vec3):MeshData{
    const g:Vec3=[ga[0]+(gb[0]-ga[0])*t,ga[1]+(gb[1]-ga[1])*t,ga[2]+(gb[2]-ga[2])*t],length=Math.hypot(...g);
    // Deterministic fallback at stationary points of the implicit field.
    const n:Vec3=length>1e-10?[g[0]/length,g[1]/length,g[2]/length]:[0,1,0];
-   const vertex={p,n};cuts.set(k,vertex);return vertex;
+   const wa=field.materialSample?.([o[0]+local[i][0],o[1]+local[i][1],o[2]+local[i][2]])??EMPTY,wb=field.materialSample?.([o[0]+local[j][0],o[1]+local[j][1],o[2]+local[j][2]])??EMPTY;
+   const w:Weights=[wa[0]+(wb[0]-wa[0])*t,wa[1]+(wb[1]-wa[1])*t];
+   const vertex={p,n,w};cuts.set(k,vertex);return vertex;
   };
   for(const tet of TETS){
    const a=tet.filter(i=>values[i]<0),b=tet.filter(i=>values[i]>=0);

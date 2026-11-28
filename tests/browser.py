@@ -39,8 +39,16 @@ with sync_playwright() as p:
     page.locator("#elevation").fill("-16");page.mouse.click(x,y);assert stats.get_attribute("data-undo")=="6"
     page.locator("#undo").click();assert stats.get_attribute("data-undo")=="5"
     page.locator("#elevationMode").select_option("all")
+    page.locator("summary",has_text="Material composition pilot").click()
+    page.locator("#paintMode").select_option("pattern");page.locator("#patternAmount").fill("0")
+    page.locator('[data-mode="paint"]').click();geometry=stats.get_attribute("data-edited")
+    page.mouse.move(x,y);page.mouse.down();assert int(stats.get_attribute("data-paint-preview"))>0
+    page.keyboard.press("Escape");page.mouse.up();assert stats.get_attribute("data-painted")=="0"
+    page.mouse.click(x,y);assert int(stats.get_attribute("data-painted"))>0 and stats.get_attribute("data-edited")==geometry
+    page.locator("#undo").click();assert stats.get_attribute("data-painted")=="0"
+    page.locator("#redo").click();assert int(stats.get_attribute("data-painted"))>0
     with page.expect_download() as d:page.locator("#save").click()
-    saved=json.loads(Path(d.value.path()).read_text());assert len(saved["samples"])>0
+    saved=json.loads(Path(d.value.path()).read_text());assert len(saved["samples"])>0 and len(saved["materials"])>0
     fresh=browser.new_page(viewport={"width":1280,"height":850});fresh.on("pageerror",lambda e:errors.append(str(e)))
     fresh.goto("http://127.0.0.1:4173/");fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Ready')")
     fresh.locator("#openFile").set_input_files({"name":"terrain.json","mimeType":"application/json","buffer":json.dumps(saved).encode()})
