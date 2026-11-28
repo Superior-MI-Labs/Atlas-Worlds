@@ -7,15 +7,20 @@ export const MAX_PLACEMENTS=1024;
 export type Placement=Readonly<{id:string;definition:PlacementBinding;position:Vec3;yaw_deg?:number;scale?:number}>;
 export const normalizeYaw=(v:number)=>((v%360)+360)%360;
 export function validTransform(p:Pick<Placement,"yaw_deg"|"scale">){return (p.yaw_deg===undefined||Number.isFinite(p.yaw_deg)&&p.yaw_deg>=0&&p.yaw_deg<360)&&(p.scale===undefined||Number.isFinite(p.scale)&&p.scale>=.25&&p.scale<=4);}
-export type Scatter=Readonly<{operation:"place"|"remove";density:number;spacing_m:number;asset?:SpriteBinding}>;
+export type Scatter=Readonly<{operation:"place"|"remove";density:number;spacing_m:number;asset?:SpriteBinding;assets?:readonly {asset:SpriteBinding;weight:number}[];scale_range?:readonly [number,number];random_yaw?:boolean}>;
 type Edit={before:Placement|null;after:Placement|null};
 export type PlacementPatch=Map<string,Edit>;
 const distance=(a:Vec3,b:Vec3)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const lerp=(a:number,b:number,t:number)=>a+(b-a)*t;
 const idFor=(x:number,y:number,z:number)=>"marker:"+key([x,y,z]);
 const random=(x:number,y:number,z:number,seed:number)=>latticeHash(x,z,-y,seed)/4294967296;
+export function scatterBindings(s:Scatter|undefined):SpriteBinding[]{return s?.assets?.map(e=>e.asset)??(s?.asset?[s.asset]:[]);}
+export function scatterChoice(s:Scatter,u:number):PlacementBinding{if(!s.assets)return s.asset??"diagnostic-marker/1";let n=u*s.assets.reduce((a,b)=>a+b.weight,0);for(const e of s.assets){n-=e.weight;if(n<0)return e.asset;}return s.assets.at(-1)!.asset;}
 export function validateScatter(p:Scatter){
- assert(p&&typeof p==="object"&&!Array.isArray(p)&&Object.keys(p).every(k=>["operation","density","spacing_m","asset"].includes(k))&&["place","remove"].includes(p.operation)&&Number.isFinite(p.density)&&p.density>=0&&p.density<=1&&Number.isFinite(p.spacing_m)&&p.spacing_m>=.5&&p.spacing_m<=8,"Invalid scatter settings");
+ assert(p&&typeof p==="object"&&!Array.isArray(p)&&Object.keys(p).every(k=>["operation","density","spacing_m","asset","assets","scale_range","random_yaw"].includes(k))&&["place","remove"].includes(p.operation)&&Number.isFinite(p.density)&&p.density>=0&&p.density<=1&&Number.isFinite(p.spacing_m)&&p.spacing_m>=.5&&p.spacing_m<=8,"Invalid scatter settings");
+ if(p.assets!==undefined){assert(p.operation==="place"&&!p.asset&&Array.isArray(p.assets)&&p.assets.length>=1&&p.assets.length<=16,"Invalid scatter collection");for(const e of p.assets){assert(e&&Object.keys(e).length===2&&Number.isFinite(e.weight)&&e.weight>0&&e.weight<=100,"Invalid scatter weight");validatePlacementBinding(e.asset);assert(typeof e.asset!=="string","Invalid scatter asset");}assert(new Set(p.assets.map(e=>bindingKey(e.asset))).size===p.assets.length,"Duplicate scatter asset");}
+ if(p.scale_range!==undefined)assert(p.operation==="place"&&Array.isArray(p.scale_range)&&p.scale_range.length===2&&p.scale_range.every(v=>Number.isFinite(v)&&v>=.25&&v<=4)&&p.scale_range[0]<=p.scale_range[1],"Invalid scale range");
+ if(p.random_yaw!==undefined)assert(p.operation==="place"&&typeof p.random_yaw==="boolean","Invalid yaw variation");
  if(p.asset!==undefined){assert(p.operation==="place","Removal does not select an asset");validatePlacementBinding(p.asset);assert(typeof p.asset!=="string","Invalid sprite selection");}
 }
 function copy(p:Placement):Placement{return Object.freeze({...p,definition:copyPlacementBinding(p.definition),position:Object.freeze([...p.position] as [number,number,number])});}
@@ -81,7 +86,8 @@ export class Placements{
    const protection=lerp(field.protectionSample?.(a)??0,field.protectionSample?.(b)??0,t);
    const chance=(1-protection)*scatter.density*settings.strength*(1-settings.falloff*smoothstep(d/radius))*mask*patternInfluence(settings.pattern,position);
    if(random(x,y,z,seed)>=chance||[...entries.values()].some(p=>distance(p.position,position)<scatter.spacing_m))continue;
-   set(id,copy({id,definition:scatter.asset??"diagnostic-marker/1",position}));
+   const definition=scatterChoice(scatter,random(x,y,z,seed^0x6a09e667)),scale=scatter.scale_range?lerp(scatter.scale_range[0],scatter.scale_range[1],random(x,y,z,seed^0x3c6ef372)):undefined,yaw=scatter.random_yaw?random(x,y,z,seed^0x1f83d9ab)*360:undefined;
+   set(id,copy({id,definition,position,...(scale!==undefined?{scale}:{}),...(yaw!==undefined?{yaw_deg:yaw}:{})}));
   }
  }
  validate(patch:PlacementPatch,domain:WorldDomain,reverse=false){
