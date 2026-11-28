@@ -1,3 +1,4 @@
+import {parseBrushPreset,type BrushPreset} from "./composition/brush-preset.ts";
 import type {Paint} from "./composition/material-weights.ts";
 import {TerrainWorld} from "./composition/world.ts";
 import {chunkOrigins,type Vec3,type BrushMode} from "./terrain/field.ts";
@@ -12,11 +13,29 @@ const patternAmount=byId<HTMLInputElement>("patternAmount"),patternScale=byId<HT
 const elevationMode=byId<HTMLSelectElement>("elevationMode"),elevation=byId<HTMLInputElement>("elevation"),elevationFeather=byId<HTMLInputElement>("elevationFeather"),maxInclination=byId<HTMLInputElement>("maxInclination");
 const paintMode=byId<HTMLSelectElement>("paintMode"),balance=byId<HTMLInputElement>("paintBalance"),transition=byId<HTMLInputElement>("paintTransition"),couple=byId<HTMLInputElement>("paintAlong");
 const paintSettings=():Paint|undefined=>mode==="paint"||couple.checked?{mode:paintMode.value as Paint["mode"],balance:Number(balance.value)/100,transition:Number(transition.value)/100}:undefined;
+const brushName=byId<HTMLInputElement>("brushName"),brushFile=byId<HTMLInputElement>("brushFile");
 let loading=false;
 let world=new TerrainWorld(),view:Viewport;
 let mode:BrushMode="add",pointer:number|null=null,pan:{id:number;x:number;y:number}|null=null,hover:Vec3|null=null;
 const radius=()=>Number(radiusInput.value);
 const settings=()=>({strength:Number(strength.value)/100,falloff:Number(falloff.value)/100,pattern:{kind:"value-noise/1" as const,seed:Number(patternSeed.value),scale_m:Number(patternScale.value),amount:Number(patternAmount.value)/100},context:{elevation_m:elevationMode.value==="all"?undefined:{...(elevationMode.value==="above"?{min:Number(elevation.value)}:{max:Number(elevation.value)}),feather:Number(elevationFeather.value)},inclination_deg:Number(maxInclination.value)===180?undefined:{max:Number(maxInclination.value),feather:0}}});
+function currentPreset(){
+ const paint=paintSettings();return parseBrushPreset({schema:"atlas-worlds-brush/1",name:brushName.value.trim(),mode,radius_m:radius(),settings:settings(),...(paint?{paint,palette:"diagnostic/1"}:{})},world.spacing);
+}
+function applyPreset(p:BrushPreset){
+ const c=p.settings.context,e=c?.elevation_m,i=c?.inclination_deg;
+ if(e?.min!==undefined&&e.max!==undefined||i&&(i.min!==undefined||i.max===undefined||i.feather!==0))throw Error("Context is not representable by this editor");
+ if(i?.max===180)throw Error("Explicit 180 degree filter is not representable");
+ const rows:Array<[HTMLInputElement|HTMLSelectElement,string|number]>=[
+  [radiusInput,p.radius_m],[strength,p.settings.strength*100],[falloff,p.settings.falloff*100],
+  [patternAmount,p.settings.pattern.amount*100],[patternScale,p.settings.pattern.scale_m],[patternSeed,p.settings.pattern.seed],
+  [elevationMode,e?.min!==undefined?"above":e?.max!==undefined?"below":"all"],[elevation,e?.min??e?.max??0],[elevationFeather,e?.feather??0],[maxInclination,i?.max??180],
+  [paintMode,p.paint?.mode??"mix"],[balance,(p.paint?.balance??.5)*100],[transition,(p.paint?.transition??.3)*100]];
+ for(const [el,v] of rows){const probe=el.cloneNode(true) as HTMLInputElement|HTMLSelectElement;probe.value=String(v);if(typeof v==="number"?Math.abs(Number(probe.value)-v)>1e-8:probe.value!==v)throw Error("Unsupported editor value: "+el.id);}
+ for(const [el,v] of rows)el.value=String(v);
+ mode=p.mode;couple.checked=!!p.paint&&mode!=="paint";brushName.value=p.name;brushLabels();render();
+}
+function downloadJson(value:unknown,filename:string){const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("strengthValue").textContent=strength.value+"%";byId("falloffValue").textContent=falloff.value+"%";byId("patternAmountValue").textContent=patternAmount.value+"%";byId("patternScaleValue").textContent=patternScale.value+" m";byId("patternSeedValue").textContent=patternSeed.value;byId("elevationValue").textContent=elevation.value+" m";byId("elevationFeatherValue").textContent=elevationFeather.value+" m";byId("maxInclinationValue").textContent=maxInclination.value==="180"?"Any":maxInclination.value+"°";byId("paintBalanceValue").textContent=balance.value+"%";byId("paintTransitionValue").textContent=transition.value+"%";}
 function remesh(origins:Iterable<Vec3>){for(const o of origins)view.replace(o,meshChunk(world,o));}
 function sync(){
@@ -25,7 +44,7 @@ function sync(){
  for(const [k,v] of Object.entries(d))stats.dataset[k]=String(v);
  const locked=world.active||loading;
  button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
- button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked;
+ button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;paintMode.disabled=locked;balance.disabled=locked;transition.disabled=locked;couple.disabled=locked;brushName.disabled=locked;button("saveBrush").disabled=locked;button("openBrush").disabled=locked;
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(b.dataset.mode===mode));}
 }
 function render(){view.brush(hover,radius(),mode);view.draw();sync();}
@@ -44,10 +63,16 @@ function replaceWorld(next:TerrainWorld){
  byId("spacing").textContent=world.spacing+" m";brushLabels();remesh(chunkOrigins);view.reset();render();
 }
 function bind(){
+ button("saveBrush").onclick=()=>{if(world.active||loading)return;try{downloadJson(currentPreset(),"atlas-worlds-brush.json");status.textContent="Brush saved";}catch(e){status.textContent="Could not save brush: "+(e instanceof Error?e.message:String(e));}};
+ button("openBrush").onclick=()=>{if(!world.active&&!loading)brushFile.click();};
+ brushFile.onchange=async()=>{
+  const file=brushFile.files?.[0];brushFile.value="";if(!file||world.active||loading)return;
+  loading=true;sync();try{if(file.size>32768)throw Error("Brush file exceeds 32 KiB");applyPreset(parseBrushPreset(JSON.parse(await file.text()),world.spacing));status.textContent="Brush opened · paint to apply";}
+  catch(e){status.textContent="Could not open brush: "+(e instanceof Error?e.message:String(e));}finally{loading=false;render();}
+ };
  button("save").onclick=()=>{
   if(world.active||loading)return;
-  const url=URL.createObjectURL(new Blob([JSON.stringify(world.snapshot())],{type:"application/json"})),a=document.createElement("a");
-  a.href=url;a.download="atlas-worlds-terrain.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status.textContent="Terrain saved";
+  downloadJson(world.snapshot(),"atlas-worlds-terrain.json");status.textContent="Terrain saved";
  };
  button("open").onclick=()=>{if(!world.active&&!loading)fileInput.click();};
  fileInput.onchange=async()=>{
