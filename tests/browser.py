@@ -83,7 +83,7 @@ with sync_playwright() as p:
     fresh.locator("#undo").click();assert fresh.locator("#stats").get_attribute("data-placed")=="0"
     fresh.locator("#redo").click();assert int(fresh.locator("#stats").get_attribute("data-placed"))>0
     with fresh.expect_download() as d:fresh.locator("#save").click()
-    scene=json.loads(Path(d.value.path()).read_text());assert scene["schema"]=="atlas-worlds-scene/1"
+    scene=json.loads(Path(d.value.path()).read_text());assert scene["schema"]=="atlas-worlds-scene/2"
     fresh.once("dialog",lambda d:d.accept());fresh.locator("#reset").click()
     fresh.locator("#openFile").set_input_files({"name":"scene.json","mimeType":"application/json","buffer":json.dumps(scene).encode()})
     fresh.wait_for_function("document.querySelector('#status').textContent==='Terrain opened'")

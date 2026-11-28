@@ -19,9 +19,10 @@ export class Viewport{
   this.canvas=canvas;
   this.renderer=new THREE.WebGLRenderer({canvas,antialias:true});
   this.renderer.setClearColor(0x1c2c38);
+  this.#camera.up.set(0,0,1);
   this.renderer.outputColorSpace=THREE.SRGBColorSpace;
   this.#scene.add(new THREE.HemisphereLight(0xf2f8ff,0x7e7463,2.0));
-  const sun=new THREE.DirectionalLight(0xfff0d5,2.5);sun.position.set(-30,50,20);this.#scene.add(sun);
+  const sun=new THREE.DirectionalLight(0xfff0d5,2.5);sun.position.set(-30,-20,50);this.#scene.add(sun);
   this.#brush=new THREE.Mesh(new THREE.RingGeometry(.96,1,64),new THREE.MeshBasicMaterial({color:0x9af6d9,side:THREE.DoubleSide,depthTest:false,transparent:true,opacity:.95}));
   this.#brush.visible=false;this.#brush.renderOrder=100;this.#scene.add(this.#brush);
   this.#markers.count=0;this.#markers.frustumCulled=false;this.#scene.add(this.#markers);
@@ -31,7 +32,7 @@ export class Viewport{
  get meshCount(){return this.#meshes.size;}
  updateCamera(){
   const elevation=Math.atan(1/Math.sqrt(2)),distance=90,h=Math.cos(elevation)*distance;
-  this.#camera.position.copy(this.#target).add(new THREE.Vector3(Math.cos(this.#yaw)*h,Math.sin(elevation)*distance,Math.sin(this.#yaw)*h));
+  this.#camera.position.copy(this.#target).add(new THREE.Vector3(Math.cos(this.#yaw)*h,Math.sin(this.#yaw)*h,Math.sin(elevation)*distance));
   this.#camera.lookAt(this.#target);
   const aspect=Math.max(1,this.canvas.clientWidth)/Math.max(1,this.canvas.clientHeight);
   Object.assign(this.#camera,{left:-this.#height*aspect/2,right:this.#height*aspect/2,top:this.#height/2,bottom:-this.#height/2});
@@ -51,7 +52,7 @@ export class Viewport{
   g.setAttribute("normal",new THREE.BufferAttribute(data.normals,3));g.computeBoundingSphere();
   const mesh=new THREE.Mesh(g,this.#material);this.#meshes.set(k,mesh);this.#scene.add(mesh);
  }
- placements(items:readonly Placement[]){const matrix=new THREE.Matrix4();this.#markers.count=items.length;for(let i=0;i<items.length;i++){const [x,y,z]=items[i].position;matrix.makeTranslation(x,y+.325,z);this.#markers.setMatrixAt(i,matrix);}this.#markers.instanceMatrix.needsUpdate=true;}
+ placements(items:readonly Placement[]){const matrix=new THREE.Matrix4();this.#markers.count=items.length;for(let i=0;i<items.length;i++){const [x,y,z]=items[i].position;matrix.makeRotationX(Math.PI/2);matrix.setPosition(x,y,z+.325);this.#markers.setMatrixAt(i,matrix);}this.#markers.instanceMatrix.needsUpdate=true;}
  pick(clientX:number,clientY:number):Vec3|null{
   const rect=this.canvas.getBoundingClientRect();if(!rect.width||!rect.height)return null;
   if(clientX<rect.left||clientX>rect.right||clientY<rect.top||clientY>rect.bottom)return null;

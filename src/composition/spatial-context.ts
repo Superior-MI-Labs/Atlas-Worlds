@@ -23,7 +23,7 @@ export function validateContext(mask:ContextMask){
 export function inclination(gradient:Vec3):number|undefined{
  const length=Math.hypot(...gradient);
  if(!Number.isFinite(length)||length<=1e-10)return undefined;
- return Math.acos(Math.max(-1,Math.min(1,gradient[1]/length)))*180/Math.PI;
+ return Math.acos(Math.max(-1,Math.min(1,gradient[2]/length)))*180/Math.PI;
 }
 export function rangeInfluence(r:RangeMask,value:number|undefined):number|undefined{
  if(value===undefined||!Number.isFinite(value))return undefined;

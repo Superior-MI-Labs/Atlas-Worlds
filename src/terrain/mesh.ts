@@ -1,4 +1,4 @@
-import {BLOCK,MIN,MAX,assert,sampleGradient,type Vec3,type Sampler} from "./field.ts";
+import {BLOCK,assert,sampleGradient,type Vec3,type Sampler} from "./field.ts";
 const CORNERS:Vec3[]=Array.from({length:8},(_,i)=>[i&1,(i>>1)&1,(i>>2)&1]);
 const TETS=[[0,1,3,7],[0,1,5,7],[0,2,3,7],[0,2,6,7],[0,4,5,7],[0,4,6,7]];
 const sub=(a:Vec3,b:Vec3):Vec3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
@@ -18,20 +18,20 @@ function sampleCache(field:Sampler,o:Vec3){
  function get(x:number,y:number,z:number){
   const i=slot(x,y,z);
   if(Number.isNaN(values[i])){
-   const p:Vec3=[Math.max(MIN[0],Math.min(MAX[0],o[0]+x)),Math.max(MIN[1],Math.min(MAX[1],o[1]+y)),Math.max(MIN[2],Math.min(MAX[2],o[2]+z))];
+   const p:Vec3=[Math.max(field.domain.min[0],Math.min(field.domain.max[0],o[0]+x)),Math.max(field.domain.min[1],Math.min(field.domain.max[1],o[1]+y)),Math.max(field.domain.min[2],Math.min(field.domain.max[2],o[2]+z))];
    values[i]=field.sample(p);
   }
   return values[i];
  }
  function gradient(x:number,y:number,z:number):Vec3{
   const i=slot(x,y,z),old=gradients[i];if(old)return old;
-  const g=sampleGradient(p=>get(p[0]-o[0],p[1]-o[1],p[2]-o[2]),[o[0]+x,o[1]+y,o[2]+z],field.spacing);
+  const g=sampleGradient(p=>get(p[0]-o[0],p[1]-o[1],p[2]-o[2]),[o[0]+x,o[1]+y,o[2]+z],field.spacing,field.domain);
   gradients[i]=g;return g;
  }
  return {get,gradient};
 }
 export function meshChunk(field:MaterialSampler,o:Vec3):MeshData{
- assert(o.every((v,i)=>Number.isInteger(v)&&v%BLOCK===0&&v>=MIN[i]&&v<MAX[i]),"Invalid mesh chunk");
+ assert(o.every((v,i)=>Number.isInteger(v)&&(v-field.domain.min[i])%BLOCK===0&&v>=field.domain.min[i]&&v<field.domain.max[i]),"Invalid mesh chunk");
  const positions:number[]=[],normals:number[]=[],colors:number[]=[];
  const points:Vec3[]=[],values:number[]=[],local:Vec3[]=[];
  const cache=sampleCache(field,o),s=field.spacing;
@@ -42,7 +42,7 @@ export function meshChunk(field:MaterialSampler,o:Vec3):MeshData{
   // Color is still diagnostic; slope is derived from the same continuous
   // field normal at every shared vertex, not from individual triangle faces.
   for(const v of [a,b,c]){
-   const t=Math.max(0,Math.min(1,(v.n[1]-.05)/.75));
+   const t=Math.max(0,Math.min(1,(v.n[2]-.05)/.75));
    const a=v.w[0]/TOTAL,b=v.w[1]/TOTAL,base=1-a-b;
    positions.push(...v.p);normals.push(...v.n);colors.push((.27*(1-t)+.22*t)*base+.43*a+.18*b,(.16*(1-t)+.44*t)*base+.30*a+.33*b,(.09*(1-t)+.16*t)*base+.12*a+.54*b);
   }
@@ -62,7 +62,7 @@ export function meshChunk(field:MaterialSampler,o:Vec3):MeshData{
    const p:Vec3=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
    const g:Vec3=[ga[0]+(gb[0]-ga[0])*t,ga[1]+(gb[1]-ga[1])*t,ga[2]+(gb[2]-ga[2])*t],length=Math.hypot(...g);
    // Deterministic fallback at stationary points of the implicit field.
-   const n:Vec3=length>1e-10?[g[0]/length,g[1]/length,g[2]/length]:[0,1,0];
+   const n:Vec3=length>1e-10?[g[0]/length,g[1]/length,g[2]/length]:[0,0,1];
    const wa=field.materialSample?.([o[0]+local[i][0],o[1]+local[i][1],o[2]+local[i][2]])??EMPTY,wb=field.materialSample?.([o[0]+local[j][0],o[1]+local[j][1],o[2]+local[j][2]])??EMPTY;
    const w:Weights=[wa[0]+(wb[0]-wa[0])*t,wa[1]+(wb[1]-wa[1])*t];
    const vertex={p,n,w};cuts.set(k,vertex);return vertex;

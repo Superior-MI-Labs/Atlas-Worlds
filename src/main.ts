@@ -2,7 +2,7 @@ import {parseBrushPreset,type BrushPreset} from "./composition/brush-preset.ts";
 import type {Scatter} from "./composition/placements.ts";
 import type {Paint} from "./composition/material-weights.ts";
 import {TerrainWorld} from "./composition/world.ts";
-import {chunkOrigins,type Vec3,type BrushMode} from "./terrain/field.ts";
+import {type Vec3,type BrushMode} from "./terrain/field.ts";
 import {meshChunk} from "./terrain/mesh.ts";
 import {Viewport} from "./rendering/viewport.ts";
 import "./style.css";
@@ -63,7 +63,7 @@ function replaceWorld(next:TerrainWorld){
  world=next;hover=null;pan=null;pointer=null;
  radiusInput.min=String(world.spacing);radiusInput.max=String(world.spacing*8);radiusInput.step=String(world.spacing);radiusInput.value=String(world.spacing*3);
  patternScale.min=String(2*world.spacing);patternScale.value=String(Math.max(Number(patternScale.value),2*world.spacing));
- byId("spacing").textContent=world.spacing+" m";brushLabels();remesh(chunkOrigins);view.reset();render();
+ byId("spacing").textContent=world.spacing+" m";brushLabels();remesh(world.domain.chunks);view.reset();render();
 }
 function bind(){
  button("saveBrush").onclick=()=>{if(world.active||loading)return;try{downloadJson(currentPreset(),"atlas-worlds-brush.json");status.textContent="Brush saved";}catch(e){status.textContent="Could not save brush: "+(e instanceof Error?e.message:String(e));}};
@@ -82,7 +82,7 @@ function bind(){
   const file=fileInput.files?.[0];fileInput.value="";if(!file||world.active||loading)return;
   loading=true;sync();
   try{
-   if(file.size>4_000_000)throw Error("Terrain file exceeds 4 MB");
+   if(file.size>32_000_000)throw Error("Terrain file exceeds 32 MB");
    const next=TerrainWorld.restore(JSON.parse(await file.text()));
    if((world.diagnostics.edited||world.diagnostics.painted||world.diagnostics.placed)&&!confirm("Replace this landscape? Save your current work first if needed.")){status.textContent="Open canceled";return;}
    replaceWorld(next);status.textContent="Terrain opened";
@@ -124,5 +124,5 @@ function bind(){
  new ResizeObserver(()=>view.resize()).observe(canvas);
 }
 try{
- view=new Viewport(canvas);remesh(chunkOrigins);bind();view.resize();render();status.textContent="Ready · choose a brush and paint the landscape";
+ view=new Viewport(canvas);remesh(world.domain.chunks);bind();view.resize();render();status.textContent="Ready · choose a brush and paint the landscape";
 }catch(e){status.textContent="Unable to start terrain renderer: "+(e instanceof Error?e.message:String(e));throw e;}

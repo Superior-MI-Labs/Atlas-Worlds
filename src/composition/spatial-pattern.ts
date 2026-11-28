@@ -16,7 +16,8 @@ function lattice(x:number,y:number,z:number,seed:number){return latticeHash(x,y,
 }
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
 export function samplePattern(p:SpatialPattern,point:Vec3){
- const [x,y,z]=point.map(v=>v/p.scale_m);
+ // v1 retains its original Y-up hash basis after the world-axis migration.
+ const [x,y,z]=[point[0],point[2],-point[1]].map(v=>v/p.scale_m);
  const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z);
  const u=smoothstep(x-i),v=smoothstep(y-j),w=smoothstep(z-k);
  const row=(dy:number,dz:number)=>mix(lattice(i,j+dy,k+dz,p.seed),lattice(i+1,j+dy,k+dz,p.seed),u);

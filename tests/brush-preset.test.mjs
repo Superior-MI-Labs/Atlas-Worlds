@@ -6,7 +6,7 @@ test("local recipe roundtrips and runs the same existing composite commands",()=
  const a=new TerrainWorld(),b=new TerrainWorld(),before=a.snapshot();
  const p=parseBrushPreset(recipe,1),q=parseBrushPreset(JSON.parse(JSON.stringify(p)),1);
  assert.deepEqual(p,q);assert.deepEqual(a.snapshot(),before);assert.equal(a.diagnostics.undo,0);
- for(const [w,r] of [[a,p],[b,q]]){w.begin(r.mode,r.radius_m,r.settings,r.paint);w.dab([0,2,0]);w.dab([1,2,0]);w.finish(true);}
+ for(const [w,r] of [[a,p],[b,q]]){w.begin(r.mode,r.radius_m,r.settings,r.paint);w.dab([0,0,2]);w.dab([1,0,2]);w.finish(true);}
  assert.deepEqual(a.snapshot(),b.snapshot());assert.ok(a.diagnostics.edited>0&&a.diagnostics.painted>0);assert.equal(a.diagnostics.undo,1);
  a.replay(true);assert.deepEqual(a.snapshot(),before);
 });
