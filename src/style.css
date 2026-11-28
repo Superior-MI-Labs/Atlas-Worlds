@@ -5,3 +5,5 @@ input[type=range]{margin:5px 0 14px} @media(max-width:740px){.tools button{min-h
 #elevationMode{width:100%;margin:5px 0 14px;padding:6px;border:1px solid #455862;background:#22343f;color:inherit;border-radius:6px}input:disabled{opacity:.45}
 
 #paintMode{width:100%;margin:5px 0 14px;padding:6px;border:1px solid #455862;background:#22343f;color:inherit;border-radius:6px}
+
+#brushName{width:100%;margin:5px 0 8px;padding:7px;border:1px solid #455862;background:#22343f;color:inherit;border-radius:6px}

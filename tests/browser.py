@@ -51,6 +51,20 @@ with sync_playwright() as p:
     saved=json.loads(Path(d.value.path()).read_text());assert len(saved["samples"])>0 and len(saved["materials"])>0
     fresh=browser.new_page(viewport={"width":1280,"height":850});fresh.on("pageerror",lambda e:errors.append(str(e)))
     fresh.goto("http://127.0.0.1:4173/");fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Ready')")
+    page.locator("summary",has_text="Reusable brush preset").click();page.locator("#brushName").fill("Test patterned paint")
+    with page.expect_download() as bd:page.locator("#saveBrush").click()
+    recipe=json.loads(Path(bd.value.path()).read_text());assert recipe["mode"]=="paint" and recipe["paint"]["mode"]=="pattern"
+    fresh.locator("summary",has_text="Reusable brush preset").click()
+    fresh.locator("#brushFile").set_input_files({"name":"brush.json","mimeType":"application/json","buffer":json.dumps(recipe).encode()})
+    fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Brush opened')")
+    assert fresh.locator("#stats").get_attribute("data-painted")=="0" and fresh.locator("#stats").get_attribute("data-undo")=="0"
+    with fresh.expect_download() as bd:fresh.locator("#saveBrush").click()
+    assert json.loads(Path(bd.value.path()).read_text())==recipe
+    invalid=dict(recipe,radius_m=3.25)
+    fresh.locator("#brushFile").set_input_files({"name":"bad.json","mimeType":"application/json","buffer":json.dumps(invalid).encode()})
+    fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Could not open brush')")
+    with fresh.expect_download() as bd:fresh.locator("#saveBrush").click()
+    assert json.loads(Path(bd.value.path()).read_text())==recipe
     fresh.locator("#openFile").set_input_files({"name":"terrain.json","mimeType":"application/json","buffer":json.dumps(saved).encode()})
     fresh.wait_for_function("document.querySelector('#status').textContent==='Terrain opened'")
     assert fresh.locator("#stats").get_attribute("data-undo")=="0"
