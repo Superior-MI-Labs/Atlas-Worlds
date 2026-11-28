@@ -1,27 +1,29 @@
-# Atlas Worlds — first vertical slice
-## Authority
-Atlas Core owns published identity, concepts, visual representations, relationships, archive resolution and versioning. Atlas Worlds composes and instantiates spatial content. Game/application hosts own gameplay transactions and permissions. The current Hex World repository is the only implementation of its terrain, geometry, render, placement and edit contracts; engine-lock.json pins a qualified dependency. No second terrain model, catalog, command history or renderer. The reference editor remains available at engine/index.html.
+# Atlas Worlds — independent foundation
+## Purpose
+A creative application for constructing, exploring and publishing reusable environments. Humans and AI eventually invoke the same typed operations. Atlas owns reusable content identity, definitions, versioning, dependencies and qualification. Worlds owns physical composition and live world state. No gameplay rules or mandatory interaction grid.
 
-## Chosen implementation
-Compare (A) a complete fork of the existing editor with (B) a new thin assembly workbench using pinned engine modules. Choose B: preserve the old app and all its features, but expose a small composition workflow with explicit selection, review and capture. No changes to Hex World or Atlas source in this release. The static build checks out the engine at the exact SHA, includes its examples and vendored Atlas renderer and verifies the SHA. No unpinned remote module imports at runtime.
+## Decisions
+- Coordinates: Cartesian XYZ, meters, Y up. Orthographic camera is presentation only.
+- Terrain: a sampled implicit scalar field (negative solid, positive empty); sparse edited sample blocks over an analytic initial field. Sample spacing is explicit, fixed per world, independent of brush size and camera. A sample belongs to one global block, not each mesh chunk touching it. Render chunks own cubes, never authored identity. All adjacent chunks evaluate the same boundary samples.
+- Meshing: deterministic marching tetrahedra with a common face diagonal and outward winding. Meshes are derived caches, not saved content. Dirty sample edits invalidate all incident chunks. Initial extraction is flat shaded and bounded, not a production streaming system or exact metric signed-distance field.
+- Commands: a single TerrainWorld owns committed field, stroke proposal, bounded history and apply/cancel/undo/redo. UI sends physical brush centers and radius. Preview queries the same field with the patch layered on it. One gesture becomes one history entry. No alternate AI mutation path.
+- Renderer: Three.js (WebGL2) provides mesh rendering, ray picking and camera transforms; no custom graphics library. UI holds only transient camera/gesture/tool state and mesh cache. No framework required at this scale.
+- Content: published definitions, authored assemblies, placed instances and live state are distinct. Plan shared Atlas resolver/SDK adoption as upstream contracts qualify. Do not create a new content catalog, generic executable manifest or duplicate asset SDK. No publication until a supported native spatial payload exists.
+- Geometry comparison: heightfields are simple and fast but cannot represent arbitrary caves; polygon meshes suit authored buildings but not continuous volume carving. Sparse implicit volumes are the terrain choice; future objects remain independent spatial instances.
 
-The first portable assembly is the existing smi-hex-prefab/1 payload, not a new competing schema. Its relative local offsets, physical grid, shapes and object bindings remain the canonical geometry payload. Capture explicit selected solid cells, not bounding-box contents. Refuse cell components or effects the existing payload cannot represent. Refuse unsupported sprite bindings instead of silently discarding dependencies. Publish-ready means a validated payload, not admission to the Atlas public catalog. Atlas's native spatial payload work must define pack ownership, explicit voids/requirements, dependency retention, and qualification before publishing these files as catalog records.
+## First acceptance tests
+Sculpt a hill, carve an interior void, cancel without changing the field, commit one stroke, undo and redo, and verify shared seam segments on adjacent chunks. Browser tests use real pointer input and check the rendered workspace. A closed finite terrain island makes boundaries and sides accessible; outermost samples remain empty. No terrain persistence or cross-world blending claimed in this slice.
 
-## Shared interface
-app/commands.mjs is a narrow adapter over capturePrefab, planPrefab, makeEditPlan and applyEditPlan. Selection, camera and preview are ephemeral. User actions call the same proposal functions a later AI client can call. Proposals carry expected values, and apply rechecks the actual placement and original plan. One commit is one history entry. No automatic destructive replacement. The engine still defines collision and support; this initial slice conservatively protects occupied cells/effects, wet cells and unknown space, and does not claim full physical clearance evaluation.
+## Sequence
+1. Independent workspace, physical coordinates, renderer, sculpting commands, tests.
+2. Brush falloff and strength, smooth/flatten, bounded region persistence; evaluate resolution and measured remesh performance.
+3. Real Atlas surface materials and verified dependencies; paint independent material weights.
+4. Atlas object placement/scatter, transforms and directional representations.
+5. Capture/import spatial assemblies through coordinated versioned Atlas domain payloads. Preserve source identity, local transforms, dependency references, explicit bounds and void semantics; no render chunks in published records.
+6. Landscape composition: translate/rotate compatible regions, resample onto shared physical lattice where needed, explicit overlap masks and preview. Blend compatible scalar fields (normalize physical distance scales or reinitialize when necessary), material weights and vegetation separately. Protect roads, entrances, caves, structures and water continuity; preserve deliberate hard joins. Blend is not blindly union or averaging arbitrary unrelated volumes. Bake a validated result or retain explicit immutable source refs; choose after pilot.
+7. Qualify/publish reusable assemblies through Atlas, import into a fresh world.
+8. Exploration/navigation, interactions and runtime permissions.
+9. AI read/query/propose/apply using existing commands, with preview, conflict checking and authorization.
+10. Streaming, levels of detail and large worlds after profiling.
 
-## Initial product boundary
-The workbench offers a bounded known region, existing hex-prism terrain and 2.5 ft vertex subdivisions; hex geometry is a first adapter, not the product identity. Explicit cell edits, selected cells, local reusable assemblies, camera rotation/pan/zoom, real Atlas static region selection and dependency-qualified import. Render uses existing GPU and projection. Unsupported animation/directional/interactive variants are excluded from the new simplified workflow; the reference editor retains them. A saved world is the native world snapshot; reusable assembly export is distinct. No recursive/nested spatial dependencies or live Atlas write access yet. Do not create a second Atlas asset database.
-
-## Roadmap
-1. Qualify capture/import/rotated placement, actual pinned Atlas dependency, undo/redo and exact world roundtrip.
-2. Coordinate Atlas native spatial payloads and immutable provider adoption; publish/reload one actual assembly through the Atlas pipeline. Extend existing prefab contract to preserve materials, surface components, voids, dependencies and connectors rather than inventing redundant formats.
-3. Add composition constraints and hierarchy, scene inspection, persistent storage and navigation/exploration through existing engine contracts.
-4. Expose typed read/query/propose/apply tools for AI with host authorization and explicit conflict review. Never let imported content execute code.
-5. Evaluate terrain representation and streaming with actual tavern/basement and large-region use cases.
-
-## Cross-agent architecture review
-The parallel review reinforces four distinct authorities: reusable definition, placed instance, reusable assembly and live runtime state. Chunks belong to runtime storage, not authored identity. Keep a small common identity/reference contract with independently versioned domain payloads; no universal all-purpose manifest or new database. Static generated catalog and ZIP delivery remain sufficient. Atlas SDK should be the shared consumer interface when the upstream resolver is qualified; this release deliberately reuses the pinned engine provider instead of creating a Worlds-only SDK. Engine extraction is deferred until more than one host needs a stable packaged API. A new app name and a shared code dependency are not a license to duplicate terrain, camera, renderer or edit semantics. The woodland scene and multistory tavern are qualification pilots, not special-case schema types.
-
-## Workbench continuation: bounded native world reopen
-Terrain commands now batch the explicit selection into one validated edit plan, reusing the existing history. New proposals clear the previous pending plan before validation, preventing unintended application after a failed replacement. Opening a world uses World.restore only after checking the existing workbench profile, known region, supported cells and pinned bindings. Qualify each dependency before requesting replacement consent; failed import never replaces the current world. Successful replacement resets history and selection, retains the local assembly session. No new save format, storage system or changes to engine grid. This is not arbitrary Hex World save compatibility: effects, environment, expanded regions and unsupported runtime state are rejected.
+No speculative empty packages or schemas. Current code implements phase 1 and a small portion of phase 2. Each new capability needs an executable end-to-end acceptance test.
