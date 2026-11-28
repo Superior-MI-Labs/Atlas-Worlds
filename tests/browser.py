@@ -33,6 +33,12 @@ with sync_playwright() as p:
     page.mouse.up();assert stats.get_attribute("data-undo")=="5"
     page.locator("#undo").click();assert stats.get_attribute("data-undo")=="4"
     page.locator("#redo").click();assert stats.get_attribute("data-undo")=="5"
+    page.locator("summary",has_text="Terrain context").click()
+    page.locator("#elevationMode").select_option("above");page.locator("#elevation").fill("48")
+    page.mouse.click(x,y);assert stats.get_attribute("data-undo")=="5"
+    page.locator("#elevation").fill("-16");page.mouse.click(x,y);assert stats.get_attribute("data-undo")=="6"
+    page.locator("#undo").click();assert stats.get_attribute("data-undo")=="5"
+    page.locator("#elevationMode").select_option("all")
     with page.expect_download() as d:page.locator("#save").click()
     saved=json.loads(Path(d.value.path()).read_text());assert len(saved["samples"])>0
     fresh=browser.new_page(viewport={"width":1280,"height":850});fresh.on("pageerror",lambda e:errors.append(str(e)))

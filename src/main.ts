@@ -8,12 +8,13 @@ const button=(id:string)=>byId<HTMLButtonElement>(id);
 const radiusInput=byId<HTMLInputElement>("radius"),canvas=byId<HTMLCanvasElement>("view");
 const status=byId("status"),stats=byId("stats"),strength=byId<HTMLInputElement>("strength"),falloff=byId<HTMLInputElement>("falloff"),fileInput=byId<HTMLInputElement>("openFile");
 const patternAmount=byId<HTMLInputElement>("patternAmount"),patternScale=byId<HTMLInputElement>("patternScale"),patternSeed=byId<HTMLInputElement>("patternSeed");
+const elevationMode=byId<HTMLSelectElement>("elevationMode"),elevation=byId<HTMLInputElement>("elevation"),elevationFeather=byId<HTMLInputElement>("elevationFeather"),maxInclination=byId<HTMLInputElement>("maxInclination");
 let loading=false;
 let world=new TerrainWorld(),view:Viewport;
 let mode:BrushMode="add",pointer:number|null=null,pan:{id:number;x:number;y:number}|null=null,hover:Vec3|null=null;
 const radius=()=>Number(radiusInput.value);
-const settings=()=>({strength:Number(strength.value)/100,falloff:Number(falloff.value)/100,pattern:{kind:"value-noise/1" as const,seed:Number(patternSeed.value),scale_m:Number(patternScale.value),amount:Number(patternAmount.value)/100}});
-function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("strengthValue").textContent=strength.value+"%";byId("falloffValue").textContent=falloff.value+"%";byId("patternAmountValue").textContent=patternAmount.value+"%";byId("patternScaleValue").textContent=patternScale.value+" m";byId("patternSeedValue").textContent=patternSeed.value;}
+const settings=()=>({strength:Number(strength.value)/100,falloff:Number(falloff.value)/100,pattern:{kind:"value-noise/1" as const,seed:Number(patternSeed.value),scale_m:Number(patternScale.value),amount:Number(patternAmount.value)/100},context:{elevation_m:elevationMode.value==="all"?undefined:{...(elevationMode.value==="above"?{min:Number(elevation.value)}:{max:Number(elevation.value)}),feather:Number(elevationFeather.value)},inclination_deg:Number(maxInclination.value)===180?undefined:{max:Number(maxInclination.value),feather:0}}});
+function brushLabels(){byId("radiusValue").textContent=radius()+" m";byId("strengthValue").textContent=strength.value+"%";byId("falloffValue").textContent=falloff.value+"%";byId("patternAmountValue").textContent=patternAmount.value+"%";byId("patternScaleValue").textContent=patternScale.value+" m";byId("patternSeedValue").textContent=patternSeed.value;byId("elevationValue").textContent=elevation.value+" m";byId("elevationFeatherValue").textContent=elevationFeather.value+" m";byId("maxInclinationValue").textContent=maxInclination.value==="180"?"Any":maxInclination.value+"°";}
 function remesh(origins:Iterable<Vec3>){for(const o of origins)view.replace(o,meshChunk(world,o));}
 function sync(){
  const d=world.diagnostics;
@@ -21,7 +22,7 @@ function sync(){
  for(const [k,v] of Object.entries(d))stats.dataset[k]=String(v);
  const locked=world.active||loading;
  button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
- button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;
+ button("reset").disabled=locked;button("save").disabled=locked;button("open").disabled=locked;radiusInput.disabled=locked;strength.disabled=locked;falloff.disabled=locked;patternAmount.disabled=locked;patternScale.disabled=locked;patternSeed.disabled=locked;elevationMode.disabled=locked;elevation.disabled=locked||elevationMode.value==="all";elevationFeather.disabled=elevation.disabled;maxInclination.disabled=locked;
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(b.dataset.mode===mode));}
 }
 function render(){view.brush(hover,radius(),mode);view.draw();sync();}
@@ -64,7 +65,7 @@ function bind(){
  };
  button("left").onclick=()=>navigate(()=>view.rotate(-Math.PI/4));button("right").onclick=()=>navigate(()=>view.rotate(Math.PI/4));button("home").onclick=()=>navigate(()=>view.reset());
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;mode=b.dataset.mode as BrushMode;status.textContent={add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts"}[mode]+" · paint directly on the landscape";render();};
- for(const input of [radiusInput,strength,falloff,patternAmount,patternScale,patternSeed])input.oninput=()=>{brushLabels();render();};
+ for(const input of [radiusInput,strength,falloff,patternAmount,patternScale,patternSeed,elevationMode,elevation,elevationFeather,maxInclination])input.oninput=()=>{brushLabels();render();};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.onpointerdown=e=>{
   if(pointer!==null||pan||loading)return;canvas.focus({preventScroll:true});
