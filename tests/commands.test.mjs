@@ -28,3 +28,5 @@ test("terrain edits use selected material and exact support guards",()=>{
  const w=createScene(),h=newHistory(w);applyProposal(w,h,proposeTerrain(w,[2,0,0],1,"sand"));assert.equal(w.get(2,0,0).material,"sand");
  const p=proposeObject(w,[2,0,0],binding,"test");w.set(2,0,0,{material:"stone",shape:uniformShape(2)});assert.throws(()=>applyProposal(w,h,p),/changed/);assert.equal(w.entityCount,0);
 });
+
+test("reject unknown assembly fields rather than silently flattening runtime state",()=>{const w=createScene(),a=captureAssembly(w,source,anchor,meta);a.runtime={health:3};assert.throws(()=>validateAssembly(a),/Unsupported assembly fields/);});

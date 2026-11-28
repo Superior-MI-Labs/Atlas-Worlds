@@ -27,9 +27,10 @@ export function checkBinding(b){
  return b;
 }
 export function validateAssembly(raw){
+ check(raw&&Object.keys(raw).every(k=>["schema","id","name","grid","cells","objects"].includes(k)),"Unsupported assembly fields");
  const p=validatePrefab(raw);
  for(const c of raw.cells)check(Object.keys(c).every(k=>["offset","material","shape"].includes(k)),"Unsupported cell payload");
- for(const o of p.objects??[])checkBinding(o.visual);
+ const objectCells=new Set();for(const o of p.objects??[]){checkBinding(o.visual);check(!objectCells.has(key(o.address)),"Multiple objects per captured cell require advanced placement");objectCells.add(key(o.address));}
  return p;
 }
 export function captureAssembly(world,addresses,anchor,{id,name}){

@@ -84,7 +84,7 @@ function catalogCards(){
   if(a.thumbnail){const img=document.createElement("img");img.src=a.thumbnail;img.alt="";img.loading="lazy";img.referrerPolicy="no-referrer";img.onerror=()=>img.replaceWith(thumb);b.append(img);}else b.append(thumb);
   b.append(name);b.onclick=()=>runAsync(async()=>{
     loaded=null;sync();$("assetInfo").textContent="Qualifying "+a.name;
-    try{const {height_ft,...source}=a.binding;const {binding}=await resolveAtlasBinding(source);await qualify(binding);loaded=binding;$("assetInfo").textContent=a.name+" · "+binding.height_ft+" ft · verified archive";$("status").textContent="Atlas dependency qualified";}
+    try{const {height_ft,...source}=a.binding;checkBinding(source);const {binding}=await resolveAtlasBinding(source);await qualify(binding);loaded=binding;$("assetInfo").textContent=a.name+" · "+binding.height_ft+" ft · verified archive";$("status").textContent="Atlas dependency qualified";}
     catch(e){$("assetInfo").textContent="Asset unavailable: "+e.message;throw e;}
     finally{catalogCards();}
   });host.append(b);
@@ -92,7 +92,7 @@ function catalogCards(){
 }
 $("browse").onclick=()=>runAsync(async()=>{catalog=await fetchCatalog();catalogCards();$("status").textContent="Atlas discovery catalog connected";});
 $("search").oninput=catalogCards;
-$("placeAsset").onclick=()=>act(()=>review(proposeObject(world,active,loaded,crypto.randomUUID())));
+$("placeAsset").onclick=()=>act(()=>{if(!loaded||busy)return;review(proposeObject(world,active,loaded,crypto.randomUUID()));});
 function resize(){const size=viewportSize($("viewport").clientWidth,$("viewport").clientHeight);if(!size)return;camera.width=canvas.width=overlay.width=size.width;camera.height=canvas.height=overlay.height=size.height;draw();}
 function path(points,color,fill=null){if(!points.length)return;ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);for(const p of points.slice(1))ctx.lineTo(p.x,p.y);ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill();}ctx.strokeStyle=color;ctx.lineWidth=1.7;ctx.stroke();}
 function projectCell(a,points){const o=physicalPosition(...a,GRID);return points.map(p=>view([o.x+p[0],o.y+p[1],o.z+p[2]]));}
