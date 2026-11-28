@@ -13,4 +13,4 @@ npm run build
 ```
 See [architecture and roadmap](docs/ARCHITECTURE.md).
 
-The first release is a bounded volumetric sculpting pilot: add, carve, smooth or flatten solid terrain, adjust brush size, strength and softness, navigate, cancel, undo and redo, and save or reopen the bounded terrain. Procedural diagnostic surface colors are not published Atlas materials. No assembly import/publication, natural-language service, collision, or large-world streaming yet.
+The first release is a bounded volumetric sculpting pilot: add, carve, smooth or flatten solid terrain, adjust brush size, strength and softness, navigate, cancel, undo and redo, and save or reopen the bounded terrain. The derived surface uses shared field-gradient normals and invocation-local sample caching; procedural diagnostic colors are not published Atlas materials. No assembly import/publication, natural-language service, collision, or large-world streaming yet.

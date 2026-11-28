@@ -112,11 +112,15 @@ export class ScalarField {
 }
 export function affectedChunks(points:Iterable<Vec3>):Vec3[]{
  const result=new Map<string,Vec3>();
- for(const p of points)for(let x=-1;x<=0;x++)for(let y=-1;y<=0;y++)for(let z=-1;z<=0;z++){
-  const c:Vec3=[p[0]+x,p[1]+y,p[2]+z];
-  if(c.some((v,i)=>v<MIN[i]||v>=MAX[i]))continue;
-  const o:Vec3=[Math.floor(c[0]/BLOCK)*BLOCK,Math.floor(c[1]/BLOCK)*BLOCK,Math.floor(c[2]/BLOCK)*BLOCK];
-  result.set(key(o),o);
+ // Surface geometry depends on incident cubes, while interpolated normals
+ // also depend on a one-sample axial halo. Conservatively cover the halo's
+ // cube ownership range, at most two chunk origins per dimension.
+ for(const p of points){
+  const lo=p.map((v,i)=>Math.max(MIN[i],Math.floor((v-2)/BLOCK)*BLOCK));
+  const hi=p.map((v,i)=>Math.min(MAX[i]-BLOCK,Math.floor((v+1)/BLOCK)*BLOCK));
+  for(let x=lo[0];x<=hi[0];x+=BLOCK)for(let y=lo[1];y<=hi[1];y+=BLOCK)for(let z=lo[2];z<=hi[2];z+=BLOCK){
+   const o:Vec3=[x,y,z];result.set(key(o),o);
+  }
  }
  return [...result.values()];
 }
