@@ -119,9 +119,26 @@ with sync_playwright() as p:
     page.locator("#viewMode").select_option("mask");page.locator("#clearMask").click();assert stats.get_attribute("data-masked")=="0"
     page.locator("#undo").click();assert int(stats.get_attribute("data-masked"))>0
     page.locator("#redo").click();assert stats.get_attribute("data-masked")=="0"
-    page.locator("#dynamicBrush").click();page.locator("#dynamicMode").select_option("inflate")
-    page.locator("#paintAlong").check();page.locator("#paintMode").select_option("mix");page.mouse.click(x,y)
-    assert int(stats.get_attribute("data-edited"))>0 and int(stats.get_attribute("data-painted"))>0
+    page.locator("#dynamicBrush").click();page.locator("#dynamicMode").select_option("paint");page.locator("#paintMode").select_option("mix");page.locator("#strength").fill("100");page.locator("#falloff").fill("0");page.locator("#updateLayer").click()
+    page.locator("#dynamicMode").select_option("raise");page.locator("#addLayer").click()
+    page.locator("#dynamicMode").select_option("scatter");page.locator("#scatterDensity").fill("100");page.locator("#scatterSpacing").fill("2");page.locator("#addLayer").click()
+    assert page.locator("#layerList .layer-row").count()==3
+    undo_before=int(stats.get_attribute("data-undo"))
+    page.mouse.click(x,y)
+    assert int(stats.get_attribute("data-edited"))>0 and int(stats.get_attribute("data-painted"))>0 and int(stats.get_attribute("data-placed"))>0
+    assert int(stats.get_attribute("data-undo"))==undo_before+1
+    page.locator("#undo").click();assert stats.get_attribute("data-edited")=="0" and stats.get_attribute("data-painted")=="0" and stats.get_attribute("data-placed")=="0"
+    page.locator("#redo").click();assert int(stats.get_attribute("data-placed"))>0
+    page.locator("#brushLibrary").evaluate("(e)=>e.open=true");page.locator("#brushName").fill("Layered meadow")
+    with page.expect_download() as dl:page.locator("#saveBrush").click()
+    layered=json.loads(Path(dl.value.path()).read_text());assert layered["schema"]=="atlas-worlds-dynamic-brush/1" and len(layered["layers"])==3
+    page.locator("#saveInventoryBrush").click();page.locator("#inventoryToggle").click()
+    page.locator("#inventoryList .inventory-entry").filter(has_text="Layered meadow").get_by_role("button",name="Pin",exact=True).click()
+    page.locator("#closeInventory").click();page.locator("#terrainTool").click()
+    page.locator("#hotbarSlots button").first.click();page.wait_for_function("document.querySelector('#status').textContent==='Activated · Layered meadow'")
+    assert page.locator("#layerList .layer-row").count()==3
+    with page.expect_download() as dl:page.locator("#saveBrush").click()
+    assert json.loads(Path(dl.value.path()).read_text())==layered
     page.locator("#viewMode").select_option("shaded")
     page.screenshot(path="/tmp/atlas-worlds-foundation.png")
     controls=browser.new_page(viewport={"width":1280,"height":850});controls.on("pageerror",lambda e:errors.append(str(e)))

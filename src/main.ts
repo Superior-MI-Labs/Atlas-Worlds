@@ -2,6 +2,7 @@ import {Inventory,type Item,type Entry} from "./composition/inventory.ts";
 import {AtlasProvider,type CatalogCandidate} from "./atlas/provider.ts";
 import {bindingKey,MAX_MATERIALS,type MaterialBinding,type SpriteBinding} from "./composition/content-binding.ts";
 import {parseBrushPreset,type BrushPreset} from "./composition/brush-preset.ts";
+import {parseDynamicRecipe,parseSavedBrush,recipeBindings,recipeRadius,phase,MAX_LAYERS,type DynamicLayer,type SavedBrush} from "./composition/dynamic-brush.ts";
 import {scatterBindings,scatterChoice,type Scatter} from "./composition/placements.ts";
 import {paintTarget,TOTAL,type Paint} from "./composition/material-weights.ts";
 import {parseRegion,latticePoint,regionCount,rotatedCounts,type Region} from "./composition/region.ts";
@@ -44,6 +45,8 @@ let world=new TerrainWorld(),view:Viewport;
 let singlePlacement=false;
 let dynamic=false,selecting=false,selectedInstance:string|null=null,movePointer:number|null=null,moveStart:readonly [number,number]|null=null;
 const dynamicMode=byId<HTMLSelectElement>("dynamicMode");
+let layerStack:DynamicLayer[]|null=null,selectedLayer=-1;
+const layerName=byId<HTMLInputElement>("layerName");
 let grabStart:{point:Vec3;x:number;y:number}|null=null;
 let mode:BrushMode="raise",pointer:number|null=null,pan:{id:number;x:number;y:number;orbit:boolean}|null=null,hover:Vec3|null=null;
 type Modifiers=Pick<MouseEvent,"ctrlKey"|"altKey"|"shiftKey"|"metaKey">;
@@ -86,8 +89,47 @@ const worldX=byId<HTMLInputElement>("worldX"),worldY=byId<HTMLInputElement>("wor
 const dirty=()=>!!(world.diagnostics.edited||world.diagnostics.painted||world.diagnostics.placed||world.diagnostics.masked);
 const radius=()=>Number(radiusInput.value);
 const settings=()=>({strength:Number(strength.value)/100,falloff:Number(falloff.value)/100,pattern:{kind:"value-noise/1" as const,seed:Number(patternSeed.value),scale_m:Number(patternScale.value),amount:Number(patternAmount.value)/100},context:{elevation_m:elevationMode.value==="all"?undefined:{...(elevationMode.value==="above"?{min:Number(elevation.value)}:{max:Number(elevation.value)}),feather:Number(elevationFeather.value)},inclination_deg:Number(maxInclination.value)===180?undefined:{max:Number(maxInclination.value),feather:0}}});
-function currentPreset(){
- const paint=paintSettings(),scatter=scatterSettings();return parseBrushPreset({schema:scatter&&(scatter.assets||scatter.scale_range||scatter.random_yaw)?"atlas-worlds-brush/6":paint?.proportions?"atlas-worlds-brush/5":paint?.selection||scatter?.asset?"atlas-worlds-brush/4":"atlas-worlds-brush/3",tool:dynamic?"dynamic":"builder",name:brushName.value.trim(),mode,radius_m:radius(),settings:settings(),...(paint?{paint,palette:paint.selection?"atlas/1":"diagnostic/1"}:{}),...(scatter?{scatter}:{})},world.spacing);
+function draftPreset(name:string,tool:"builder"|"dynamic"){
+ const paint=tool==="builder"&&mode!=="paint"?undefined:paintSettings(),scatter=scatterSettings();return parseBrushPreset({schema:scatter&&(scatter.assets||scatter.scale_range||scatter.random_yaw)?"atlas-worlds-brush/6":paint?.proportions?"atlas-worlds-brush/5":paint?.selection||scatter?.asset?"atlas-worlds-brush/4":"atlas-worlds-brush/3",tool,name,mode,radius_m:radius(),settings:settings(),...(paint?{paint,palette:paint.selection?"atlas/1":"diagnostic/1"}:{}),...(scatter?{scatter}:{})},world.spacing);
+}
+function currentPreset():SavedBrush{
+ if(dynamic&&layerStack!==null)return parseDynamicRecipe({schema:"atlas-worlds-dynamic-brush/1",name:brushName.value.trim(),layers:layerStack},world.spacing);
+ return draftPreset(brushName.value.trim(),dynamic?"dynamic":"builder");
+}
+function applySavedBrush(p:SavedBrush){
+ if(p.schema==="atlas-worlds-dynamic-brush/1"){
+  // Resolve and validate the first draft before replacing the current stack.
+  applyPreset(p.layers[0].preset);layerStack=structuredClone([...p.layers]);selectedLayer=0;dynamic=true;couple.checked=false;brushName.value=p.name;layerName.value=p.layers[0].preset.name;drawLayers();render();
+ }else{applyPreset(p);layerStack=null;selectedLayer=-1;drawLayers();render();}
+ if(recipeBindings(p).some(b=>typeof b!=="string"&&b.kind==="atlas-surface")){viewMode.value="textured";view.setMode("textured");}
+}
+function selectLayer(index:number){
+ if(!layerStack||!layerStack[index])return;
+ const name=brushName.value;
+ applyPreset(layerStack[index].preset);dynamic=true;couple.checked=false;selectedLayer=index;brushName.value=name;layerName.value=layerStack[index].preset.name;drawLayers();render();
+}
+function drawLayers(){
+ const list=byId("layerList");list.replaceChildren();
+ byId("layerSummary").textContent=layerStack===null?"Legacy quick composition · add a layer to start a stack":layerStack.filter(l=>l.enabled).length+" active / "+layerStack.length+" layers · terrain → paint → placement";
+ for(const [index,l] of (layerStack??[]).entries()){
+  const row=document.createElement("div");row.className="layer-row";row.classList.toggle("selected",selectedLayer===index);
+  const enabled=document.createElement("input");enabled.type="checkbox";enabled.checked=l.enabled;enabled.setAttribute("aria-label","Enable "+l.preset.name);enabled.onchange=()=>{if(world.active||loading)return;layerStack![index]={...l,enabled:enabled.checked};drawLayers();render();};
+  const edit=document.createElement("button");edit.className="layer-name";edit.textContent=l.preset.name;edit.title=l.preset.mode+" · "+l.preset.radius_m+" m";edit.onclick=()=>{if(world.active||loading)return;try{selectLayer(index);}catch(e){status.textContent=e instanceof Error?e.message:String(e);}};
+  row.append(enabled,edit);
+  for(const [label,offset] of [["↑",-1],["↓",1]] as const){const b=document.createElement("button");b.textContent=label;b.title="Reorder within operation phase";const other=layerStack?.[index+offset];b.disabled=!other||phase(other.preset)!==phase(l.preset);b.dataset.unavailable=String(b.disabled);b.onclick=()=>{if(world.active||loading||!layerStack)return;const j=index+offset;if(!layerStack[j]||phase(layerStack[j].preset)!==phase(l.preset))return;[layerStack[index],layerStack[j]]=[layerStack[j],layerStack[index]];if(selectedLayer===index)selectedLayer=j;else if(selectedLayer===j)selectedLayer=index;drawLayers();render();};row.append(b);}
+  const remove=document.createElement("button");remove.textContent="×";remove.title="Remove layer";remove.onclick=()=>{if(world.active||loading||!layerStack)return;layerStack.splice(index,1);if(selectedLayer===index)selectedLayer=-1;else if(selectedLayer>index)selectedLayer--;drawLayers();render();};row.append(remove);list.append(row);
+ }
+}
+function storeLayer(replace:boolean){
+ if(!dynamic||world.active||loading)return;
+ try{
+  const preset=draftPreset(layerName.value.trim()||mode,"builder"),stack=layerStack??[];
+  if(!replace&&stack.length>=MAX_LAYERS)throw Error("Dynamic Brush supports up to eight layers");
+  if(replace&&(selectedLayer<0||!stack[selectedLayer]))throw Error("Select an operation layer");
+  const layer:DynamicLayer={enabled:replace?stack[selectedLayer].enabled:true,preset};
+  if(replace)stack[selectedLayer]=layer;else stack.push(layer);
+  stack.sort((a,b)=>phase(a.preset)-phase(b.preset));layerStack=stack;selectedLayer=stack.indexOf(layer);couple.checked=false;layerName.value=preset.name;drawLayers();status.textContent=replace?"Layer settings updated":"Layer added · paint to apply the stack";render();
+ }catch(e){status.textContent=e instanceof Error?e.message:String(e);}
 }
 function applyPreset(p:BrushPreset){
  const c=p.settings.context,e=c?.elevation_m,i=c?.inclination_deg;
@@ -160,8 +202,8 @@ function paintPreview(){
 
 function updateInspector(){
  const kind=selecting?"Select & Move":singlePlacement?"Single Placement":dynamic?"Dynamic Brush":mode==="paint"?"Paint Brush":mode==="scatter"?"Placement Brush":"Terrain Brush";byId("toolHeading").textContent=kind;
- const terrain=kind==="Terrain Brush",painting=kind==="Paint Brush"||dynamic&&(mode==="paint"||couple.checked),placing=mode==="scatter"&&!selecting;
- byId("terrainTools").hidden=!terrain;byId("sharedSettings").hidden=selecting||singlePlacement;byId("dynamicPanel").hidden=!dynamic;byId("paintPanel").hidden=!painting;byId("placementPanel").hidden=!placing;byId("selectionPanel").hidden=!selecting;byId("brushLibrary").hidden=selecting||singlePlacement;byId("coupleRow").hidden=!dynamic||mode==="paint";
+ const terrain=kind==="Terrain Brush",painting=kind==="Paint Brush"||dynamic&&(mode==="paint"||layerStack===null&&couple.checked),placing=mode==="scatter"&&!selecting;
+ byId("terrainTools").hidden=!terrain;byId("sharedSettings").hidden=selecting||singlePlacement;byId("dynamicPanel").hidden=!dynamic;byId("paintPanel").hidden=!painting;byId("placementPanel").hidden=!placing;byId("selectionPanel").hidden=!selecting;byId("brushLibrary").hidden=selecting||singlePlacement;byId("coupleRow").hidden=!dynamic||mode==="paint"||layerStack!==null;byId("layerSummary").title="Saved layers apply; the inspector is a draft until added or updated.";
  byId("terrainTool").setAttribute("aria-pressed",String(terrain));byId("toolRail").dataset.active=kind;
  if(painting){byId<HTMLDetailsElement>("paintPanel").open=true;paintPreview();}
  if(placing){byId<HTMLDetailsElement>("placementPanel").open=true;scatterPreview();}
@@ -177,6 +219,7 @@ function sync(){
  stats.textContent=`${view.triangles.toLocaleString()} triangles · ${view.meshCount} active mesh blocks · ${d.edited.toLocaleString()} edited samples · ${d.painted.toLocaleString()} painted samples · ${d.placed} placements · ${d.masked} masked samples`;
  for(const [k,v] of Object.entries(d))stats.dataset[k]=String(v);
  const locked=world.active||loading||movePointer!==null;
+ for(const el of byId("layerList").querySelectorAll<HTMLInputElement|HTMLButtonElement>("input,button"))el.disabled=locked||el.dataset.unavailable==="true";button("addLayer").disabled=locked||(layerStack?.length??0)>=MAX_LAYERS;button("updateLayer").disabled=locked||selectedLayer<0||!layerStack?.[selectedLayer];layerName.disabled=locked;
  for(const el of byId("scatterCollection").querySelectorAll<HTMLInputElement|HTMLButtonElement>("input,button"))el.disabled=locked;for(const id of ["varyScale","minScale","maxScale","varyYaw"])byId<HTMLInputElement>(id).disabled=locked;button("terrainTool").disabled=locked;button("chooseMaterials").disabled=locked;button("chooseSprites").disabled=locked;button("resetMix").disabled=locked;for(const el of byId("mixRows").querySelectorAll<HTMLInputElement|HTMLButtonElement>("input,button"))el.disabled=locked||(el.tagName==="BUTTON"&&materialSelection.length===1);
  for(const el of [worldX,worldY,worldZ,worldSpacing,button("newWorld"),viewMode,meshDetail,boundsToggle,button("left"),button("right"),button("tiltUp"),button("tiltDown"),button("topView"),button("home")])el.disabled=locked;
  button("undo").disabled=locked||!d.undo;button("redo").disabled=locked||!d.redo;
@@ -185,7 +228,7 @@ function sync(){
  button("insertRegion").disabled=locked||!region;button("clearRegion").disabled=locked||!region;
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")){b.disabled=locked;b.setAttribute("aria-pressed",String(!selecting&&!dynamic&&b.dataset.mode===mode));}
 }
-function render(){const selected=selecting?world.placements(false).find(p=>p.id===selectedInstance):undefined;view.selectInstance(selected);byId("selectedObject").textContent=selected?provider.name(selected.definition):"No object selected";for(const id of ["objectYaw","objectScale","applyObjectTransform","duplicateObject","deleteObject"])byId<HTMLInputElement>(id).disabled=!selected||loading||world.active||movePointer!==null;if(selected&&byId("objectYaw")!==document.activeElement&&byId("objectScale")!==document.activeElement){byId<HTMLInputElement>("objectYaw").value=String(selected.yaw_deg??0);byId<HTMLInputElement>("objectScale").value=String(selected.scale??1);}updateInspector();view.brush(hover,selecting?world.spacing*.5:radius(),strokeMode??effectiveBrush(hoverMods),selecting||singlePlacement?0:settings().falloff);view.draw();sync();}
+function render(){const selected=selecting?world.placements(false).find(p=>p.id===selectedInstance):undefined;view.selectInstance(selected);byId("selectedObject").textContent=selected?provider.name(selected.definition):"No object selected";for(const id of ["objectYaw","objectScale","applyObjectTransform","duplicateObject","deleteObject"])byId<HTMLInputElement>(id).disabled=!selected||loading||world.active||movePointer!==null;if(selected&&byId("objectYaw")!==document.activeElement&&byId("objectScale")!==document.activeElement){byId<HTMLInputElement>("objectYaw").value=String(selected.yaw_deg??0);byId<HTMLInputElement>("objectScale").value=String(selected.scale??1);}updateInspector();view.brush(hover,selecting?world.spacing*.5:dynamic&&layerStack?.some(l=>l.enabled)?Math.max(...layerStack.filter(l=>l.enabled).map(l=>l.preset.radius_m)):radius(),strokeMode??effectiveBrush(hoverMods),selecting||singlePlacement||dynamic&&layerStack!==null?0:settings().falloff);view.draw();sync();}
 function dab(p:Vec3|null){if(!p){world.breakStroke();return;}remesh(world.dab(p));status.textContent="Preview · release to keep your stroke";}
 function finish(commit:boolean){
  if(!world.active)return;
@@ -237,7 +280,7 @@ async function saveDragged(value:NonNullable<typeof drag>,slot?:number){
 }
 async function activateEntry(entry:Entry){
  if(loading||world.active)return;loading=true;sync();try{const item=entry.item;
- if(item.kind==="brush"){const p=parseBrushPreset(item.preset,world.spacing);await provider.ensure([...(p.paint?.selection??[]),...scatterBindings(p.scatter)]);applyPreset(p);if(p.mode==="paint")byId<HTMLDetailsElement>("paintPanel").open=true;if(p.mode==="scatter")byId<HTMLDetailsElement>("placementPanel").open=true;}
+ if(item.kind==="brush"){const p=parseSavedBrush(item.preset,world.spacing);await provider.ensure(recipeBindings(p));applySavedBrush(p);}
  else{await provider.ensure([item.binding]);selecting=false;dynamic=false;singlePlacement=item.kind==="sprite";if(item.kind==="surface"){mode="paint";materialSelection=[item.binding,"diagnostic:b"];mixProportions=undefined;balance.value="0";paintMode.value="mix";byId<HTMLDetailsElement>("paintPanel").open=true;viewMode.value="textured";view.setMode("textured");}else{mode="scatter";spriteSelection=item.binding;scatterCollection=[];byId<HTMLDetailsElement>("placementPanel").open=true;}assetLabels();brushLabels();}
  status.textContent="Activated · "+entry.name;
  }catch(e){status.textContent="Could not activate: "+(e instanceof Error?e.message:String(e));}finally{loading=false;render();}
@@ -270,7 +313,7 @@ async function selectCatalog(item:CatalogCandidate,slot:number){
  finally{loading=false;render();}
 }
 function bind(){
- drawInventory();
+ drawInventory();drawLayers();
  button("inventoryToggle").onclick=()=>{const panel=byId("inventoryPanel");panel.hidden=!panel.hidden;};
  button("closeInventory").onclick=()=>byId("inventoryPanel").hidden=true;
  button("saveInventoryBrush").onclick=()=>{if(world.active||loading)return;try{const p=currentPreset();inventory.add(p.name,{kind:"brush",preset:p,spacing:world.spacing});persistInventory();status.textContent="Brush saved to inventory";}catch(e){status.textContent=e instanceof Error?e.message:String(e);}};
@@ -302,7 +345,7 @@ function bind(){
  button("openBrush").onclick=()=>{if(!world.active&&!loading)brushFile.click();};
  brushFile.onchange=async()=>{
   const file=brushFile.files?.[0];brushFile.value="";if(!file||world.active||loading)return;
-  loading=true;sync();try{if(file.size>32768)throw Error("Brush file exceeds 32 KiB");const preset=parseBrushPreset(JSON.parse(await file.text()),world.spacing);await provider.ensure([...(preset.paint?.selection??[]),...scatterBindings(preset.scatter)]);applyPreset(preset);if(preset.paint?.selection){viewMode.value="textured";view.setMode("textured");}status.textContent="Brush opened · paint to apply";}
+  loading=true;sync();try{if(file.size>262144)throw Error("Brush file exceeds 256 KiB");const preset=parseSavedBrush(JSON.parse(await file.text()),world.spacing);await provider.ensure(recipeBindings(preset));applySavedBrush(preset);status.textContent="Brush opened · paint to apply";}
   catch(e){status.textContent="Could not open brush: "+(e instanceof Error?e.message:String(e));}finally{loading=false;render();}
  };
  button("save").onclick=()=>{
@@ -340,8 +383,9 @@ function bind(){
  const editSelected=(operation:"transform"|"duplicate"|"delete")=>{if(!selectedInstance||loading||world.active||movePointer!==null)return;try{const id=world.editInstance(selectedInstance,operation,{yaw_deg:Number(byId<HTMLInputElement>("objectYaw").value),scale:Number(byId<HTMLInputElement>("objectScale").value)});selectedInstance=operation==="delete"?null:id;remesh([]);status.textContent=operation==="transform"?"Object transformed":operation==="duplicate"?"Object duplicated":"Object removed";}catch(e){status.textContent=e instanceof Error?e.message:String(e);}render();};
  button("applyObjectTransform").onclick=()=>editSelected("transform");button("duplicateObject").onclick=()=>editSelected("duplicate");button("deleteObject").onclick=()=>editSelected("delete");
  button("selectTool").onclick=()=>{if(world.active||loading)return;selecting=true;singlePlacement=false;selectedInstance=null;dynamic=false;status.textContent="Select an object, then drag to move";render();};
- button("dynamicBrush").onclick=()=>{if(world.active||loading)return;selecting=false;singlePlacement=false;dynamic=true;mode=dynamicMode.value as BrushMode;byId<HTMLDetailsElement>("paintPanel").open=true;status.textContent="Dynamic Brush · configure operations and paint";render();};
- dynamicMode.onchange=()=>{if(!dynamic||world.active||loading)return;mode=dynamicMode.value as BrushMode;render();};
+ button("dynamicBrush").onclick=()=>{if(world.active||loading)return;selecting=false;singlePlacement=false;dynamic=true;if(layerStack===null){layerStack=[];selectedLayer=-1;mode="paint";dynamicMode.value="paint";couple.checked=false;layerName.value="Ground cover";storeLayer(false);}else if(layerStack.length&&selectedLayer>=0){try{selectLayer(selectedLayer);}catch(e){status.textContent=e instanceof Error?e.message:String(e);}}else{mode=dynamicMode.value as BrushMode;drawLayers();render();}status.textContent="Dynamic Brush · configure draft, add or update layers, then paint";render();};
+ button("addLayer").onclick=()=>storeLayer(false);button("updateLayer").onclick=()=>storeLayer(true);
+ dynamicMode.onchange=()=>{if(!dynamic||world.active||loading)return;mode=dynamicMode.value as BrushMode;layerName.value=mode==="paint"?"Surface paint":mode==="scatter"?"Asset placement":mode;render();};
  for(const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))b.onclick=()=>{if(world.active||loading)return;selecting=false;singlePlacement=false;dynamic=false;mode=b.dataset.mode as BrushMode;if(mode==="paint")byId<HTMLDetailsElement>("paintPanel").open=true;if(mode==="scatter")byId<HTMLDetailsElement>("placementPanel").open=true;status.textContent={raise:"Gently raise terrain",lower:"Gently lower terrain",add:"Build up terrain",carve:"Carve away terrain",smooth:"Smooth bumps and sharp edges",flatten:"Flatten to the height where the stroke starts",paint:"Paint and blend materials",scatter:"Place or remove assets",grab:"Drag terrain from a fixed anchor",mask:"Paint protected terrain",unmask:"Remove protection",inflate:"Expand local terrain surfaces",deflate:"Contract local terrain surfaces",trim:"Trim above the starting height",pinch:"Narrow terrain features",roughen:"Add terrain variation"}[mode]+" · paint directly on the landscape";render();};
  for(const input of [radiusInput,strength,falloff,patternAmount,patternScale,patternSeed,elevationMode,elevation,elevationFeather,maxInclination,paintMode,balance,transition,couple,scatterOp,density,spacing])input.oninput=()=>{brushLabels();render();};
  canvas.oncontextmenu=e=>e.preventDefault();
@@ -355,7 +399,7 @@ function bind(){
   hover=view.pick(e.clientX,e.clientY);if(!hover)return;
   if(singlePlacement&&spriteSelection){try{world.placeAt(hover,spriteSelection);remesh([]);status.textContent="Asset placed";}catch(e){status.textContent=e instanceof Error?e.message:String(e);}render();return;}
   const operation=effectiveBrush(e);
-  try{world.begin(operation,radius(),settings(),paintSettings(),scatterSettings());}catch(e){status.textContent="Brush rejected: "+(e instanceof Error?e.message:String(e));render();return;}
+  try{if(dynamic&&layerStack!==null)world.beginLayers(parseDynamicRecipe({schema:"atlas-worlds-dynamic-brush/1",name:brushName.value.trim(),layers:layerStack},world.spacing));else world.begin(operation,radius(),settings(),paintSettings(),scatterSettings());}catch(e){status.textContent="Brush rejected: "+(e instanceof Error?e.message:String(e));render();return;}
   strokeMode=operation;pointer=e.pointerId;canvas.setPointerCapture(e.pointerId);if(operation==="grab")grabStart={point:hover,x:e.clientX,y:e.clientY};dab(hover);render();
  };
  canvas.onpointermove=e=>{
