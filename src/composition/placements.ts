@@ -45,9 +45,9 @@ export function nearestSurface(field:Sampler,point:Vec3):Vec3|null{
 }
 export class Placements{
  #entries=new Map<string,Placement>();
- follow(patch:PlacementPatch,before:Sampler,after:Sampler,changed:Iterable<Vec3>){
-  patch.clear();const columns=new Set(Array.from(changed,p=>p[0]+","+p[1]));
-  for(const p of this.#entries.values()){
+ follow(patch:PlacementPatch,before:Sampler,after:Sampler,changed:Iterable<Vec3>,incremental=false){
+  if(!incremental)patch.clear();const columns=new Set(Array.from(changed,p=>p[0]+","+p[1]));
+  for(const p of this.list(incremental?patch:undefined)){
    const s=before.spacing,x=Math.round(p.position[0]/s),y=Math.round(p.position[1]/s);
    if(!columns.has(x+","+y))continue;
    const a=crossings(before,x,y),b=crossings(after,x,y),index=a.findIndex(z=>Math.abs(z-p.position[2])<1e-7);
@@ -55,7 +55,7 @@ export class Placements{
    if(before.protectionSample&&interpolateSample(before,p.position,q=>before.protectionSample!(q))>0)continue;
    const position:Vec3=[p.position[0],p.position[1],b[index]];
    if(!after.domain.contains(position,true))continue;
-   patch.set(p.id,{before:p,after:copy({...p,position})});
+   const original=this.#entries.get(p.id)??null,next=copy({...p,position});if(same(original,next))patch.delete(p.id);else patch.set(p.id,{before:original,after:next});
   }
  }
  nextId(){let i=1;while(this.#entries.has("instance:"+i))i++;return "instance:"+i;}
