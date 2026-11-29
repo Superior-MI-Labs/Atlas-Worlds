@@ -23,6 +23,9 @@ with zipfile.ZipFile(buffer,"w",compression=zipfile.ZIP_DEFLATED) as archive:
     archive.writestr("fern.png",png([15,250,65,255]))
 data=buffer.getvalue(); digest=hashlib.sha256(data).hexdigest()
 catalog={"schema":"smi-public-catalog/1","packs":[{"id":"fixture","name":"Fixture","zip":"demo/fixture.zip","archive_sha256":digest,"immutable_zip":"archives/sha256/"+digest+".zip"}],"assets":[dict(a,pack="fixture") for a in assets],"concepts":[]}
+# Catalog metadata is discovery-only; verified archive remains the source of actual content.
+for candidate in catalog["assets"]:
+    if candidate["id"] in ("fixture.grass","fixture.fern"):candidate["tags"]=["woodland","meadow"]
 
 def setup(browser,tamper=False):
     page=browser.new_page(viewport={"width":1280,"height":850});errors=[]
@@ -56,6 +59,13 @@ with sync_playwright() as p:
     browser=p.chromium.launch(args=["--use-angle=swiftshader","--enable-unsafe-swiftshader"])
     page,errors=setup(browser)
     page.locator("#catalogToggle").click()
+    page.locator("#catalogResults .catalog-item").filter(has_text="Fixture grass").get_by_role("button",name="Find related",exact=True).click()
+    page.wait_for_function("document.querySelector('#catalogStatus').textContent.includes('related suggestions')")
+    assert page.locator("#catalogResults .catalog-item").count()==1
+    assert "Fixture fern" in page.locator("#catalogResults").text_content()
+    assert "woodland" in page.locator("#catalogResults .related-evidence").text_content()
+    page.locator("#clearRelated").click()
+    page.wait_for_function("document.querySelector('#catalogStatus').textContent.includes('candidate assets')")
     select(page,"Fixture grass","Use as A")
     select(page,"Fixture fern","Use for scatter")
     page.locator("#catalogToggle").click()

@@ -9,7 +9,7 @@ type Member={async(kind:"blob"):Promise<Blob>};
 type TextureInfo={path:string;width_px:number;height_px:number;color_space?:string};
 type SDK={VisualAtlasZip:{referenceLocator(index:Catalog,ref:{kind:"asset";id:string;archive_sha256?:string}):Locator|null;readPublishedReference(locator:Locator,options:unknown):Promise<{value:Asset;zip:{file(path:string):Member|null};resolved:{pack:{textures:Record<string,TextureInfo>;assets:Asset[]}}}>};VisualAtlasCollections:{rankRelated(source:Asset,candidates:Asset[],options:unknown):{id:string;score:number;shared:string[]}[]};JSZip:unknown};
 const sdk=()=>{const s=globalThis as unknown as SDK;assert(s.VisualAtlasZip&&s.VisualAtlasCollections&&s.JSZip,"Atlas SDK unavailable");return s;};
-export type CatalogCandidate={id:string;name:string;role:"material"|"sprite";source:Asset};
+export type CatalogCandidate={id:string;name:string;role:"material"|"sprite";source:Asset;related?:{score:number;shared:string[]}};
 export type ResolvedImage={canvas:HTMLCanvasElement;name:string;pivot:readonly [number,number];license:string;repeat:readonly [string,string];suggestedCoverage?:readonly [number,number];suggestedHeight?:number;views?:readonly ResolvedImage[];elevation_deg?:number};
 const finitePositive=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)&&v>0;
 function role(a:Asset):"material"|"sprite"|null{
@@ -38,6 +38,14 @@ export class AtlasProvider{
  async candidates(query="",filter:"all"|"material"|"sprite"="all"){
   const c=await this.catalog(),q=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return c.assets.flatMap(a=>{if(!a||typeof a.id!=="string")return [];const r=role(a);if(!r||filter!=="all"&&r!==filter)return [];const text=[a.name,a.id,...(Array.isArray(a.tags)?a.tags:[]),...(Array.isArray(a.subjects)?a.subjects:[])].join(" ").toLowerCase();return q.every(t=>text.includes(t))?[{id:a.id,name:String(a.name??a.id),role:r,source:a}]:[];}).sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+ }
+ // Metadata discovery only: use Atlas's shared ranker, never a second scoring system.
+ async related(sourceId:string,query="",filter:"all"|"material"|"sprite"="all"):Promise<CatalogCandidate[]>{
+  const c=await this.catalog(),source=c.assets.find(a=>a?.id===sourceId);assert(source&&role(source),"Related source is unavailable");
+  const candidates=await this.candidates(query,filter),byId=new Map(candidates.map(a=>[a.id,a]));
+  return sdk().VisualAtlasCollections.rankRelated(source,candidates.map(a=>a.source),{limit:60}).flatMap(match=>{
+   const candidate=byId.get(match.id);return candidate?[{...candidate,related:{score:match.score,shared:match.shared}}]:[];
+  });
  }
  async reference(id:string):Promise<AtlasRef>{
   const loc=sdk().VisualAtlasZip.referenceLocator(await this.catalog(),{kind:"asset",id});assert(loc,"Atlas asset unavailable");
