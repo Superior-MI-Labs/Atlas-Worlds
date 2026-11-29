@@ -1,7 +1,7 @@
 import {assert} from "../terrain/field.ts";
 import {bindingKey,copyMaterial,copyPlacementBinding,type SurfaceBinding,type SpriteBinding} from "./content-binding.ts";
-import {parseBrushPreset,type BrushPreset} from "./brush-preset.ts";
-export type Item=Readonly<{kind:"surface";binding:SurfaceBinding}|{kind:"sprite";binding:SpriteBinding}|{kind:"brush";preset:BrushPreset;spacing:number}>;
+import {parseSavedBrush,type SavedBrush} from "./dynamic-brush.ts";
+export type Item=Readonly<{kind:"surface";binding:SurfaceBinding}|{kind:"sprite";binding:SpriteBinding}|{kind:"brush";preset:SavedBrush;spacing:number}>;
 export type Entry=Readonly<{id:string;name:string;item:Item}>;
 export type InventorySave={schema:"atlas-worlds-inventory/1";entries:Entry[];banks:(string|null)[][];bank:number};
 const blank=()=>Array.from({length:10},()=>Array<string|null>(10).fill(null));
@@ -9,7 +9,7 @@ function copyItem(item:Item):Item{
  assert(item&&typeof item==="object","Invalid inventory item");
  if(item.kind==="surface"){assert(item.binding?.kind==="atlas-surface","Invalid surface item");return {kind:item.kind,binding:copyMaterial(item.binding) as SurfaceBinding};}
  if(item.kind==="sprite"){assert(item.binding?.kind==="atlas-sprite","Invalid sprite item");return {kind:item.kind,binding:copyPlacementBinding(item.binding) as SpriteBinding};}
- assert(item.kind==="brush"&&Number.isFinite(item.spacing)&&item.spacing>=.5&&item.spacing<=2,"Invalid brush item");return {kind:item.kind,spacing:item.spacing,preset:parseBrushPreset(item.preset,item.spacing)};
+ assert(item.kind==="brush"&&Number.isFinite(item.spacing)&&item.spacing>=.5&&item.spacing<=2,"Invalid brush item");return {kind:item.kind,spacing:item.spacing,preset:parseSavedBrush(item.preset,item.spacing)};
 }
 export class Inventory{
  #entries=new Map<string,Entry>();#banks=blank();#bank=0;

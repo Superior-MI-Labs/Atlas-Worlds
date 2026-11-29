@@ -1,6 +1,8 @@
 import {ScalarField,affectedChunks,assert,validateBrush,validateCenter,DEFAULT_BRUSH,key,interpolateSample,type Vec3,type Sampler,type BrushMode,type BrushSettings,type Patch} from "../terrain/field.ts";
 import {MaterialWeights,equalWeights,validatePaint,type Paint,type MaterialPatch,type MaterialRow} from "./material-weights.ts";
 import {DIAGNOSTIC_PALETTE,extendPalette,validatePalette,bindingKey,type MaterialBinding} from "./content-binding.ts";
+import {parseDynamicRecipe,recipeRadius,type DynamicRecipe} from "./dynamic-brush.ts";
+import type {BrushPreset} from "./brush-preset.ts";
 import {Protection,type ProtectionRow} from "./protection.ts";
 import {parseRegion,latticePoint,regionCount,localPoints,placementAnchor,rotatePoint,rotatedCounts,within,type Region,type RegionSample} from "./region.ts";
 import {legacyToZUp} from "../terrain/domain.ts";
@@ -25,7 +27,8 @@ function migrateLegacy(raw:unknown):WorldSave{
  });
  return {schema:"atlas-worlds-scene/2",axes:"xyz-z-up",base:"starter-island/1",spacing:s.spacing,dimensions_m:[48*s.spacing,32*s.spacing,32*s.spacing],samples:s.samples.map(row=>migrateRow(row,4)) as FieldSave["samples"],palette:"diagnostic/1",materials:(painted?s.materials!:[]).map(row=>migrateRow(row,5)) as MaterialRow[],placements,masks:[]};
 }
-type Stroke={mode:BrushMode;radius:number;settings:BrushSettings;planeZ:number|null;last:Vec3|null;patch:Patch;paint?:Paint;materials:MaterialPatch;scatter?:Scatter;placements:PlacementPatch;protection:Patch;anchor:Vec3|null;palette:readonly MaterialBinding[];slots:readonly number[]};
+type PlannedLayer={preset:BrushPreset;slots:readonly number[]};
+type Stroke={layers?:readonly PlannedLayer[];mode:BrushMode;radius:number;settings:BrushSettings;planeZ:number|null;last:Vec3|null;patch:Patch;paint?:Paint;materials:MaterialPatch;scatter?:Scatter;placements:PlacementPatch;protection:Patch;anchor:Vec3|null;palette:readonly MaterialBinding[];slots:readonly number[]};
 // Authoritative composition boundary. Consumers never receive mutable field
 // patches. The same physical command sequence works without a UI or renderer.
 export class TerrainWorld{
@@ -57,6 +60,15 @@ export class TerrainWorld{
   const plan=paint?.selection?extendPalette(this.#palette,paint.selection):{palette:this.#palette,slots:[0,1] as const};
   this.#stroke={mode,radius,settings:{...settings,pattern:settings.pattern?{...settings.pattern}:undefined,context:settings.context?structuredClone(settings.context):undefined},planeZ:null,last:null,patch:new Map(),paint:paint?structuredClone(paint):undefined,materials:new Map(),scatter:scatter?structuredClone(scatter):undefined,placements:new Map(),protection:new Map(),anchor:null,palette:plan.palette,slots:plan.slots};
  }
+ beginLayers(recipe:DynamicRecipe){
+  assert(!this.active,"Stroke already active");const r=parseDynamicRecipe(recipe,this.spacing),active=r.layers.filter(l=>l.enabled);
+  let palette=this.#palette;const layers:PlannedLayer[]=active.map(({preset})=>{
+   const plan=preset.paint?.selection?extendPalette(palette,preset.paint.selection):{palette,slots:[0,1] as const};palette=plan.palette;return {preset,slots:plan.slots};
+  });
+  const first=layers[0].preset;
+  this.begin(first.mode,first.radius_m,first.settings,first.paint,first.scatter);
+  const stroke=this.#stroke!;stroke.layers=layers;stroke.radius=recipeRadius(r);stroke.palette=palette;
+ }
  snapshot():WorldSave{
   assert(!this.#stroke,"Finish the active stroke before saving");
   const placements=this.#placements.list(),real=this.#palette.length>2||placements.some(p=>typeof p.definition!=="string");
@@ -76,6 +88,7 @@ export class TerrainWorld{
  dab(center:Vec3):Vec3[]{
   const s=this.#stroke;assert(s,"No active stroke");
   validateCenter(center,this.domain);
+  if(s.layers)return this.#dabLayers(s,center);
   if(s.mode==="grab"){s.anchor??=[...center];const touched=this.#field.grab(s.patch,s.anchor,center,s.radius,s.settings,p=>this.#protection.sample(p));this.#follow(s);return affectedChunks(touched,this.domain);}
   s.planeZ??=center[2];
   const last=s.last,d=last?Math.hypot(center[0]-last[0],center[1]-last[1],center[2]-last[2]):0;
@@ -90,6 +103,25 @@ export class TerrainWorld{
    if(s.scatter)this.#placements.dab(s.placements,committed,p,s.radius,s.settings,s.scatter);
   }
   if(!["scatter","paint","mask","unmask"].includes(s.mode))this.#follow(s);
+  s.last=[...center];return affectedChunks(touched,this.domain);
+ }
+ #dabLayers(s:Stroke,center:Vec3):Vec3[]{
+  const layers=s.layers!,last=s.last,step=Math.min(...layers.map(l=>l.preset.radius_m)),d=last?Math.hypot(...center.map((v,i)=>v-last[i])):0;
+  if(last&&d<step*.25)return [];
+  const count=last&&d<=s.radius*4?Math.max(1,Math.ceil(d/(step*.4))):1,touched:Vec3[]=[];
+  s.planeZ??=center[2];
+  const sampler=(patch:Patch):Sampler=>({spacing:this.spacing,domain:this.domain,sample:p=>this.#field.sample(p,patch),protectionSample:p=>this.#protection.sample(p)});
+  for(let i=1;i<=count;i++){
+   const point:Vec3=last&&count>1?last.map((v,j)=>v+(center[j]-v)*i/count) as unknown as Vec3:center;
+   const before=new Map(s.patch),geometry:Vec3[]=[];
+   for(const {preset:p} of layers)if(p.mode!=="paint"&&p.mode!=="scatter"&&p.mode!=="grab"&&p.mode!=="mask"&&p.mode!=="unmask")geometry.push(...this.#field.dab(s.patch,point,p.radius_m,p.mode,p.settings,s.planeZ,q=>this.#protection.sample(q)));
+   touched.push(...geometry);
+   const preview=sampler(s.patch);if(geometry.length)this.#placements.follow(s.placements,sampler(before),preview,geometry,true);
+   for(const {preset:p,slots} of layers){
+    if(p.paint)touched.push(...this.#materials.dab(s.materials,preview,point,p.radius_m,p.settings,p.paint,slots));
+    if(p.scatter)this.#placements.dab(s.placements,preview,point,p.radius_m,p.settings,p.scatter);
+   }
+  }
   s.last=[...center];return affectedChunks(touched,this.domain);
  }
  #follow(s:Stroke){this.#placements.follow(s.placements,this.#committedSampler(),{domain:this.domain,spacing:this.spacing,sample:p=>this.#field.sample(p,s.patch)},Array.from(s.patch.values(),e=>e.point));}
