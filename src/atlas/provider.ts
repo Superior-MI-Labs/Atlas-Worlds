@@ -35,7 +35,7 @@ export class AtlasProvider{
   if(!this.#pending)this.#pending=(async()=>{const c=await boundedJSON(CATALOG_URL);assert(c.schema==="smi-public-catalog/1"&&Array.isArray(c.packs)&&c.packs.length<=1024&&Array.isArray(c.assets)&&c.assets.length<=50000,"Unsupported Atlas catalog");this.#catalog=c;return c;})();
   try{return await this.#pending;}finally{this.#pending=null;}
  }
- async candidates(query="",filter:"all"|"material"|"sprite"="all"){
+ async candidates(query="",filter:"all"|"material"|"sprite"="all"):Promise<CatalogCandidate[]>{
   const c=await this.catalog(),q=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return c.assets.flatMap(a=>{if(!a||typeof a.id!=="string")return [];const r=role(a);if(!r||filter!=="all"&&r!==filter)return [];const text=[a.name,a.id,...(Array.isArray(a.tags)?a.tags:[]),...(Array.isArray(a.subjects)?a.subjects:[])].join(" ").toLowerCase();return q.every(t=>text.includes(t))?[{id:a.id,name:String(a.name??a.id),role:r,source:a}]:[];}).sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
  }
