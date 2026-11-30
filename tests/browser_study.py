@@ -141,6 +141,13 @@ with sync_playwright() as p:
     page.locator("#plan").fill(json.dumps(pick_scene));page.locator("#applyPlan").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Selection fixture')")
     page.locator("#homeStudy").click();page.locator("#sceneTool").select_option("select");box=canvas.bounding_box();page.mouse.click(box["x"]+box["width"]*.5,box["y"]+box["height"]*.5)
     assert "Central region" in page.locator("#recordTitle").text_content()
+    page.locator("#example").select_option("blank");page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('New world')")
+    page.locator("#roomTemplate").select_option("builtin");page.locator("#roomEntrance").select_option("entry");page.locator("#roomTurns").select_option("1");page.locator("#sceneTool").select_option("room")
+    page.locator("#homeStudy").click();box=canvas.bounding_box();page.mouse.click(box["x"]+box["width"]*.5,box["y"]+box["height"]*.5)
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    proposed=json.loads(page.locator("#plan").input_value());assert len(proposed["rooms"])==1 and proposed["rooms"][0]["turns"]==1 and len(proposed["room_templates"])==1
+    page.locator("#stageApply").click();page.locator("#undoScene").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
+    assert not json.loads(page.locator("#plan").input_value()).get("rooms")
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()
