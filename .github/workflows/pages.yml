@@ -31,6 +31,7 @@ jobs:
           for i in {1..30}; do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
           python3 tests/browser.py
           python3 tests/browser_atlas.py
+          python3 tests/browser_study.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -38,6 +39,7 @@ jobs:
           path: |
             /tmp/atlas-worlds-foundation.png
             /tmp/atlas-worlds-content.png
+            /tmp/atlas-worlds-study.png
             package-lock.json
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v3
