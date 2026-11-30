@@ -110,6 +110,14 @@ with sync_playwright() as p:
     fresh.once("dialog",lambda d:d.accept());fresh.locator("#insertRegion").click()
     fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Region inserted')")
     fresh.locator("#undo").click();assert download(fresh,"#save")==scene
+    fresh.locator("#regionFeather").fill("2")
+    fresh.locator("#regionOriginX").fill("10")
+    fresh.wait_for_function("document.querySelector('#regionStatus').textContent.includes('2 m inward transition')")
+    fresh.once("dialog",lambda d:d.accept());fresh.locator("#insertRegion").click()
+    fresh.wait_for_function("document.querySelector('#status').textContent.startsWith('Region inserted')")
+    blended=download(fresh,"#save");assert blended!=scene
+    fresh.locator("#undo").click();assert download(fresh,"#save")==scene
+    fresh.locator("#redo").click();assert download(fresh,"#save")==blended
     creator,creator_errors=setup(browser)
     creator.locator("#catalogToggle").click()
     creator.locator("#catalogResults .catalog-item").filter(has_text="Fixture fern").get_by_role("button",name="Add to inventory",exact=True).click()

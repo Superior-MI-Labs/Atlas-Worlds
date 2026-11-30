@@ -14,6 +14,21 @@ export function latticePoint(p:Vec3,d:WorldDomain):Vec3{
  assert(q.every((v,i)=>Math.abs(v*d.spacing-p[i])<1e-8)&&d.inside(q,true),"Region coordinates must align to interior sample spacing");return q;
 }
 export function regionCount(counts:Vec3){assert(ints(counts)&&counts.every(n=>n>=2&&n<=128),"Region needs at least two samples per axis");const count=counts.reduce((a,b)=>a*b,1);assert(count<=MAX_REGION_SAMPLES,"Region sample budget exceeded (65536)");return count;}
+// Feather is an inward transition on all six faces; its outer samples are unchanged.
+export function featherCells(width_m:number,spacing:number,counts:Vec3){
+ const n=Math.round(width_m/spacing);assert(Number.isFinite(width_m)&&width_m>=0&&Math.abs(n*spacing-width_m)<1e-8&&n<=Math.floor((Math.min(...counts)-1)/2),"Feather must align to sample spacing and fit inside the region");
+ return n;
+}
+export function regionInfluence(p:Vec3,counts:Vec3,feather:number){
+ if(!feather)return 1;
+ const t=Math.max(0,Math.min(1,Math.min(...p.map((v,i)=>Math.min(v,counts[i]-1-v)))/feather));
+ return t*t*(3-2*t);
+}
+export function regionCorePlacement(p:Vec3,lo:Vec3,hi:Vec3,spacing:number,feather:number){
+ if(!feather)return within(p.map(v=>v/spacing) as unknown as Vec3,lo,hi);
+ const q=p.map(v=>v/spacing),lower=Math.floor(q[2]+1e-10),upper=Math.ceil(q[2]-1e-10);
+ return q[0]>=lo[0]+feather&&q[0]<=hi[0]-feather&&q[1]>=lo[1]+feather&&q[1]<=hi[1]-feather&&lower>=lo[2]+feather&&upper<=hi[2]-feather;
+}
 export function* localPoints(counts:Vec3):Generator<Vec3>{for(let x=0;x<counts[0];x++)for(let y=0;y<counts[1];y++)for(let z=0;z<counts[2];z++)yield [x,y,z];}
 export function placementAnchor(p:Placement):Vec3{
  const m=/^marker:(-?\d+),(-?\d+),(-?\d+)$/.exec(p.id);assert(m,"Invalid placement anchor");const a=[Number(m[1]),Number(m[2]),Number(m[3])] as const;assert(ints(a)&&p.id==="marker:"+key(a),"Invalid placement anchor");return a;

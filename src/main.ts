@@ -5,7 +5,7 @@ import {parseBrushPreset,type BrushPreset} from "./composition/brush-preset.ts";
 import {parseDynamicRecipe,parseSavedBrush,recipeBindings,recipeRadius,phase,MAX_LAYERS,type DynamicLayer,type SavedBrush} from "./composition/dynamic-brush.ts";
 import {scatterBindings,scatterChoice,type Scatter} from "./composition/placements.ts";
 import {paintTarget,TOTAL,type Paint} from "./composition/material-weights.ts";
-import {parseRegion,latticePoint,regionCount,rotatedCounts,type Region} from "./composition/region.ts";
+import {parseRegion,latticePoint,regionCount,rotatedCounts,featherCells,type Region} from "./composition/region.ts";
 import {TerrainWorld} from "./composition/world.ts";
 import {type Vec3,type BrushMode} from "./terrain/field.ts";
 import {meshChunk} from "./terrain/mesh.ts";
@@ -26,20 +26,20 @@ const brushName=byId<HTMLInputElement>("brushName"),brushFile=byId<HTMLInputElem
 const scatterOp=byId<HTMLSelectElement>("scatterOp"),density=byId<HTMLInputElement>("scatterDensity"),spacing=byId<HTMLInputElement>("scatterSpacing");
 const scatterSettings=():Scatter|undefined=>mode==="scatter"?{operation:scatterOp.value as Scatter["operation"],density:Number(density.value)/100,spacing_m:Number(spacing.value),...(scatterOp.value==="place"?{...(scatterCollection.length?{assets:scatterCollection.map(e=>({...e}))}:spriteSelection?{asset:spriteSelection}:{}),...(byId<HTMLInputElement>("varyScale").checked?{scale_range:[Number(byId<HTMLInputElement>("minScale").value),Number(byId<HTMLInputElement>("maxScale").value)] as const}:{}),...(byId<HTMLInputElement>("varyYaw").checked?{random_yaw:true}:{})}:{})}:undefined;
 let loading=false,region:Region|null=null;
-const regionFile=byId<HTMLInputElement>("regionFile"),regionTurn=byId<HTMLSelectElement>("regionTurn"),regionPreview=byId<HTMLInputElement>("regionPreview"),regionStatus=byId("regionStatus");
+const regionFile=byId<HTMLInputElement>("regionFile"),regionTurn=byId<HTMLSelectElement>("regionTurn"),regionPreview=byId<HTMLInputElement>("regionPreview"),regionStatus=byId("regionStatus"),regionFeather=byId<HTMLInputElement>("regionFeather");
 const coords=(prefix:string):Vec3=>["X","Y","Z"].map(a=>{const e=byId<HTMLInputElement>(prefix+a);return e.value.trim()===""?NaN:Number(e.value);}) as unknown as Vec3;
 function setCoords(prefix:string,p:Vec3){["X","Y","Z"].forEach((a,i)=>byId<HTMLInputElement>(prefix+a).value=String(p[i]));}
 function regionBox(){
  try{
   let lo=coords("regionMin"),hi=coords("regionMax");
-  if(region){lo=coords("regionOrigin");hi=rotatedCounts(region.counts,Number(regionTurn.value)).map((v,i)=>lo[i]+(v-1)*region!.spacing) as unknown as Vec3; if(region.spacing!==world.spacing)throw Error("Region spacing mismatch");}
+  if(region){lo=coords("regionOrigin");hi=rotatedCounts(region.counts,Number(regionTurn.value)).map((v,i)=>lo[i]+(v-1)*region!.spacing) as unknown as Vec3; if(region.spacing!==world.spacing)throw Error("Region spacing mismatch");featherCells(Number(regionFeather.value),world.spacing,region.counts);}
   const a=latticePoint(lo,world.domain),b=latticePoint(hi,world.domain);regionCount(b.map((v,i)=>v-a[i]+1) as unknown as Vec3);
-  view.region(regionPreview.checked?lo:null,hi);regionStatus.textContent=region?"Loaded region · destination fits":"Capture bounds valid";
+  view.region(regionPreview.checked?lo:null,hi);regionStatus.textContent=region?Number(regionFeather.value)>0?"Destination fits · "+regionFeather.value+" m inward transition":"Loaded region · destination fits":"Capture bounds valid";
  }catch(e){view.region(null);regionStatus.textContent=e instanceof Error?e.message:String(e);}
 }
 function resetRegionControls(){
  const s=world.spacing;const lo=world.domain.min.map(v=>Math.max(v+1,-4)*s) as unknown as Vec3,hi=world.domain.max.map(v=>Math.min(v-1,4)*s) as unknown as Vec3;
- setCoords("regionMin",lo);setCoords("regionMax",hi);setCoords("regionOrigin",lo);regionBox();
+ setCoords("regionMin",lo);setCoords("regionMax",hi);setCoords("regionOrigin",lo);regionFeather.step=String(s);regionFeather.value="0";regionBox();
 }
 let world=new TerrainWorld(),view:Viewport;
 let singlePlacement=false;
@@ -329,7 +329,7 @@ function bind(){
  button("openRegion").onclick=()=>{if(!world.active&&!loading)regionFile.click();};
  regionFile.onchange=async()=>{const file=regionFile.files?.[0];regionFile.value="";if(!file||world.active||loading)return;loading=true;sync();try{if(file.size>32_000_000)throw Error("Region file exceeds 32 MB");const next=parseRegion(JSON.parse(await file.text()));await provider.ensure([...next.bindings,...next.placements.map(p=>p.definition)]);region=next;regionBox();status.textContent="Region opened · set destination and insert";}catch(e){regionStatus.textContent="Could not open region: "+(e instanceof Error?e.message:String(e));}finally{loading=false;render();}};
  button("clearRegion").onclick=()=>{if(world.active||loading)return;region=null;regionBox();render();};
- button("insertRegion").onclick=()=>{if(world.active||loading||!region)return;try{if(!confirm("Replace terrain, paint and instances inside the destination region?"))return;remesh(world.insertRegion(region,coords("regionOrigin"),Number(regionTurn.value)));if(world.materialBindings(false).length>2){viewMode.value="textured";view.setMode("textured");}status.textContent="Region inserted · undo to restore";render();}catch(e){regionStatus.textContent="Could not insert: "+(e instanceof Error?e.message:String(e));}};
+ button("insertRegion").onclick=()=>{if(world.active||loading||!region)return;try{const feather=Number(regionFeather.value);if(!confirm(feather>0?"Blend terrain and paint inward from the destination boundary? Only core instances are replaced.":"Replace terrain, paint and instances inside the destination region?"))return;remesh(world.insertRegion(region,coords("regionOrigin"),Number(regionTurn.value),feather));if(world.materialBindings(false).length>2){viewMode.value="textured";view.setMode("textured");}status.textContent="Region inserted · undo to restore";render();}catch(e){regionStatus.textContent="Could not insert: "+(e instanceof Error?e.message:String(e));}};
 
  button("catalogToggle").onclick=()=>{if(world.active||loading)return;const panel=byId("catalog");panel.hidden=!panel.hidden;document.querySelector("main")!.classList.toggle("catalog-open",!panel.hidden);if(!panel.hidden)void updateCatalog();};
  byId<HTMLInputElement>("catalogSearch").oninput=()=>void updateCatalog();
