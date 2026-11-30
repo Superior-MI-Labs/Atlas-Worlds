@@ -84,7 +84,7 @@ export class Viewport{
   g.setAttribute("position",new THREE.BufferAttribute(data.positions,3));g.setAttribute("surfaceColor",new THREE.BufferAttribute(data.colors,3));g.setAttribute("maskColor",new THREE.BufferAttribute(data.maskColors,3));g.setAttribute("weightColor",new THREE.BufferAttribute(data.weightColors,3));g.setAttribute("color",g.getAttribute("surfaceColor"));
   g.setAttribute("atlasBaseColor",new THREE.BufferAttribute(data.atlasBaseColors,3));g.setAttribute("atlasWeights0",new THREE.BufferAttribute(data.atlasWeights0,4));g.setAttribute("atlasWeights1",new THREE.BufferAttribute(data.atlasWeights1,4));
   g.setAttribute("normal",new THREE.BufferAttribute(data.normals,3));g.computeBoundingSphere();
-  const mesh=new THREE.Mesh(g,this.#materials.shaded);mesh.userData.surfaceDetail=surfaceDetail;const wire=new THREE.Mesh(g,this.#wireOverlay);wire.renderOrder=1;mesh.add(wire);this.#meshes.set(k,mesh);this.#scene.add(mesh);this.#applyView(mesh);
+  const mesh=new THREE.Mesh(g,this.#materials.shaded);mesh.userData.surfaceDetail=surfaceDetail;mesh.userData.origin=[...origin];const wire=new THREE.Mesh(g,this.#wireOverlay);wire.renderOrder=1;mesh.add(wire);this.#meshes.set(k,mesh);this.#scene.add(mesh);this.#applyView(mesh);
  }
  #texture(image:ResolvedImage){let t=this.#atlasTextures.get(image.canvas);if(!t){t=makeTexture(image);this.#atlasTextures.set(image.canvas,t);}return t;}
  atlasMaterials(bindings:readonly MaterialBinding[],lookup:(b:MaterialBinding)=>ResolvedImage|undefined){for(const material of [this.#atlasMaterial,this.#detailMaterial])material.update(bindings,b=>{const image=lookup(b);return image?this.#texture(image):undefined;});}
@@ -120,13 +120,14 @@ export class Viewport{
   if(hit.object===this.#markers)return this.#markerIds[hit.instanceId??-1]??null;
   return [...this.#sprites].find(([,p])=>p.sprite===hit.object)?.[0]??null;
  }
- pick(clientX:number,clientY:number,terrainOnly=false):Vec3|null{
+ pickSurface(clientX:number,clientY:number,terrainOnly=false):{point:Vec3;origin:Vec3;terrain:boolean}|null{
   const rect=this.canvas.getBoundingClientRect();if(this.rotating||!rect.width||!rect.height)return null;
   if(clientX<rect.left||clientX>rect.right||clientY<rect.top||clientY>rect.bottom)return null;
   this.#ray.setFromCamera(new THREE.Vector2((clientX-rect.left)/rect.width*2-1,1-(clientY-rect.top)/rect.height*2),this.#camera);
   const hit=this.#ray.intersectObjects([...this.#meshes.values()].filter(m=>!terrainOnly||m.userData.surfaceDetail),false)[0];
-  return hit?[hit.point.x,hit.point.y,hit.point.z]:null;
+  return hit?{point:[hit.point.x,hit.point.y,hit.point.z],origin:hit.object.userData.origin as Vec3,terrain:!!hit.object.userData.surfaceDetail}:null;
  }
+ pick(clientX:number,clientY:number,terrainOnly=false):Vec3|null{return this.pickSurface(clientX,clientY,terrainOnly)?.point??null;}
  brush(point:Vec3|null,radius:number,mode:BrushMode,falloff=0){
   this.#brush.visible=point!==null;this.#brushInner.visible=false;this.canvas.dataset.brushMode=mode;
   if(!point)return;

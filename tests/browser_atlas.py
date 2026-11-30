@@ -201,6 +201,11 @@ with sync_playwright() as p:
     study.locator("#commitEdits").click()
     assert study.locator("#previewAIReply").is_disabled()
     assert "stale" in study.locator("#requestStatus").text_content()
+    study.locator("#hierarchyFilter").fill("fixture-prop");study.locator("#worldHierarchy button",has_text="fixture-prop").click()
+    study.locator("#moveSelected").click();study.locator("#homeStudy").click();box=cv.bounding_box();study.mouse.click(box["x"]+box["width"]*.57,box["y"]+box["height"]*.52)
+    study.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    moved=json.loads(study.locator("#plan").input_value())["props"][1];assert moved["point"]!=[0,0] and moved["asset"]==reply["commands"][0]["value"]["asset"]
+    study.locator("#stageCancel").click();assert json.loads(study.locator("#plan").input_value())["props"][1]["point"]==[0,0]
     assert not study_errors,study_errors
     bad,bad_errors=setup(browser,True)
     bad.locator("#catalogToggle").click()
