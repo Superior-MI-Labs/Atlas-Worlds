@@ -37,7 +37,10 @@ export function projectGameplay(p:ScenePlan,grid:GridKind,cell_m:number):Gamepla
  }
  const nearest=(e:SurfaceEndpoint)=>cells.filter(c=>c.surface===e.surface).map(c=>({c,d:Math.hypot(c.position[0]-e.point[0],c.position[1]-e.point[1])})).sort((a,b)=>a.d-b.d||a.c.id.localeCompare(b.c.id)).find(v=>v.d<=cell_m)?.c;
  const links:GameplayProjection["links"]=[];let unresolved_links=0;
- for(const l of [...(p.links??[]),...layout.links]){const a=nearest(l.from),b=nearest(l.to);if(!a||!b){unresolved_links++;continue;}if(!a.neighbors.includes(b.id)){a.neighbors.push(b.id);b.neighbors.push(a.id);links.push({from:a.id,to:b.id});}}
+ for(const l of [...(p.links??[]),...layout.links]){const a=nearest(l.from),b=nearest(l.to);if(!a||!b){unresolved_links++;continue;}
+  const join=layout.joins.find(j=>j.link===l);if(join){const anchor=join.from,axis=anchor.normal[0]!==0?1:0,limit=anchor.width_m/2+1e-8;
+   if(![a,b].every(c=>c.corners.every(v=>Math.abs(v[axis]-anchor.threshold[axis])<=limit))){unresolved_links++;continue;}
+  }if(!a.neighbors.includes(b.id)){a.neighbors.push(b.id);b.neighbors.push(a.id);links.push({from:a.id,to:b.id});}}
  return {schema:"atlas-worlds-study-grid/1",grid,cell_m,cells,links,unresolved_links};
 }
 export function findRoute(g:GameplayProjection,from:string,to:string):Cell[]{

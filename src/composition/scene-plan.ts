@@ -4,7 +4,7 @@ import {meshBuffer,meshChunk,type MeshData,type Vertex} from "../terrain/mesh.ts
 import {TOTAL,type Weights} from "./material-weights.ts";
 import {validatePalette,validateSprite,type SpriteBinding,type MaterialBinding} from "./content-binding.ts";
 import type {Placement} from "./placements.ts";
-import {compileRooms,type RoomTemplate,type RoomInstance,type RoomPart} from "./room-assembly.ts";
+import {compileRooms,type RoomTemplate,type RoomInstance,type RoomPart,type RoomConnection} from "./room-assembly.ts";
 export type XY=readonly [number,number];
 type Hill={center:XY;radius_m:number;height_m:number};
 type Path={points:XY[];width_m:number};
@@ -14,14 +14,14 @@ export type StudyPlacement=Placement&{blocking:boolean};
 export type Structure={center:XY;size_m:Vec3;elevation_offset_m:number;id?:string;walkable?:boolean};
 export type SurfaceEndpoint={surface:string;point:XY};
 export type SurfaceLink={from:SurfaceEndpoint;to:SurfaceEndpoint};
-export type ScenePlan={schema:"atlas-worlds-study/1";name:string;seed:number;spacing_m:.5|1|2;hills:Hill[];paths:Path[];populations:Population[];structures:Structure[];materials?:MaterialBinding[];links?:SurfaceLink[];props?:SceneProp[];room_templates?:RoomTemplate[];rooms?:RoomInstance[]};
+export type ScenePlan={schema:"atlas-worlds-study/1";name:string;seed:number;spacing_m:.5|1|2;hills:Hill[];paths:Path[];populations:Population[];structures:Structure[];materials?:MaterialBinding[];links?:SurfaceLink[];props?:SceneProp[];room_templates?:RoomTemplate[];rooms?:RoomInstance[];room_connections?:RoomConnection[]};
 const shape=(o:unknown,keys:string[],optional:string[]=[])=>!!o&&typeof o==="object"&&!Array.isArray(o)&&keys.every(k=>Object.hasOwn(o,k))&&Object.keys(o).every(k=>keys.includes(k)||optional.includes(k));
 const bounded=(n:unknown,min:number,max:number)=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
 const xy=(p:unknown):p is XY=>Array.isArray(p)&&p.length===2&&bounded(p[0],-23,23)&&bounded(p[1],-15,15);
 const list=(v:unknown,n:number)=>Array.isArray(v)&&v.length<=n;
 export function parseScenePlan(raw:unknown):ScenePlan{
  const p=raw as ScenePlan;
- assert(shape(p,["schema","name","seed","spacing_m","hills","paths","populations","structures"],["materials","links","props","room_templates","rooms"])&&p.schema==="atlas-worlds-study/1"&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=80&&Number.isSafeInteger(p.seed)&&bounded(p.seed,0,2147483647)&&[.5,1,2].includes(p.spacing_m),"Invalid study manifest");
+ assert(shape(p,["schema","name","seed","spacing_m","hills","paths","populations","structures"],["materials","links","props","room_templates","rooms","room_connections"])&&p.schema==="atlas-worlds-study/1"&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=80&&Number.isSafeInteger(p.seed)&&bounded(p.seed,0,2147483647)&&[.5,1,2].includes(p.spacing_m),"Invalid study manifest");
  assert(list(p.hills,12)&&list(p.paths,8)&&list(p.populations,8)&&list(p.structures,32),"Study feature budget exceeded");
  for(const h of p.hills)assert(shape(h,["center","radius_m","height_m"])&&xy(h.center)&&bounded(h.radius_m,1,32)&&bounded(h.height_m,-2,6),"Invalid hill");
  for(const path of p.paths)assert(shape(path,["points","width_m"])&&list(path.points,32)&&path.points.length>=2&&path.points.every(xy)&&bounded(path.width_m,.5,8),"Invalid path");
@@ -41,7 +41,7 @@ function segmentDistance(x:XY,a:XY,b:XY){const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.
 export function elevation(p:ScenePlan,x:number,y:number){return Math.max(-3,Math.min(6,p.hills.reduce((z,h)=>{const t=Math.max(0,1-distance([x,y],h.center)/h.radius_m);return z+h.height_m*t*t*(3-2*t);},.35)));}
 export function roadWeight(p:ScenePlan,x:number,y:number){let w=0;for(const road of p.paths)for(let i=1;i<road.points.length;i++){const d=segmentDistance([x,y],road.points[i-1],road.points[i]);w=Math.max(w,Math.max(0,Math.min(1,(road.width_m/2+.5-d))));}return w;}
 function weights(p:ScenePlan,x:number,y:number):Weights{const w=Math.round(roadWeight(p,x,y)*TOTAL);return p.materials?[0,0,TOTAL-w,w]:[w,0];}
-export function roomLayout(p:ScenePlan){return compileRooms(p.room_templates,p.rooms,(x,y)=>elevation(p,x,y));}
+export function roomLayout(p:ScenePlan){return compileRooms(p.room_templates,p.rooms,(x,y)=>elevation(p,x,y),p.room_connections);}
 export function sceneStructures(p:ScenePlan):(Structure|RoomPart)[]{return [...p.structures,...roomLayout(p).parts];}
 export function planPlacements(p:ScenePlan):StudyPlacement[]{
  const structures=sceneStructures(p);
@@ -95,6 +95,7 @@ export function buildStructures(p:ScenePlan,showRoofs=true):StudyMesh[]{
 }
 const defaults={schema:"atlas-worlds-study/1" as const,seed:18472,spacing_m:1 as const};
 export const examples:Record<string,ScenePlan>={
+ connected:{...defaults,name:"Connected roadside inn",hills:[],paths:[{points:[[-23,-6],[23,-6]],width_m:3}],populations:[],structures:[],room_templates:[{id:"inn-room",size_m:[9,7],wall_height_m:3,wall_thickness_m:.5,doors:[{id:"passage",side:"east",offset_m:0,width_m:3,height_m:2.4},{id:"entry",side:"south",offset_m:0,width_m:3,height_m:2.4}],roof:true}],rooms:[{id:"common",template:"inn-room",center:[-4.5,0],turns:0,ground_entrances:["entry"]},{id:"guest",template:"inn-room",center:[4.5,0],turns:2,ground_entrances:[]}],room_connections:[{from:{room:"common",door:"passage"},to:{room:"guest",door:"passage"}}]},
  rooms:{...defaults,name:"Modular roadside rooms",hills:[],paths:[{points:[[-23,0],[23,0]],width_m:3}],populations:[],structures:[],room_templates:[{id:"hall",size_m:[9,7],wall_height_m:3,wall_thickness_m:.5,doors:[{id:"entry",side:"south",offset_m:0,width_m:3,height_m:2.4}],roof:true}],rooms:[{id:"west",template:"hall",center:[-9,6],turns:0,ground_entrances:["entry"]},{id:"east",template:"hall",center:[9,-6],turns:2,ground_entrances:["entry"]}]},
  forest:{...defaults,name:"Woodland trail",hills:[{center:[-12,7],radius_m:18,height_m:3},{center:[14,-6],radius_m:15,height_m:2}],paths:[{points:[[-23,-8],[-9,-3],[3,4],[22,9]],width_m:2.5}],populations:[{center:[0,0],radius_m:26,spacing_m:3,density:.7}],structures:[]},
  village:{...defaults,name:"Roadside village",hills:[{center:[-18,12],radius_m:12,height_m:2}],paths:[{points:[[-23,0],[23,0]],width_m:4}],populations:[{center:[-16,9],radius_m:9,spacing_m:3,density:.8},{center:[16,-9],radius_m:9,spacing_m:3,density:.6}],structures:[-12,-4,4,12].flatMap(x=>[-6,6].map(y=>({center:[x,y] as XY,size_m:[5,4,3] as Vec3,elevation_offset_m:0})))},
