@@ -8,24 +8,33 @@ import {compileRooms,type RoomTemplate,type RoomInstance,type RoomPart,type Room
 export type XY=readonly [number,number];
 type Hill={center:XY;radius_m:number;height_m:number};
 type Path={points:XY[];width_m:number};
-type Population={center:XY;radius_m:number;spacing_m:number;density:number;asset?:SpriteBinding;blocking?:boolean;scale_range?:readonly [number,number]};
+export type SemanticRegion={id:string;name:string;min:XY;max:XY;tags:string[]};
+type Population={center:XY;radius_m:number;spacing_m:number;density:number;asset?:SpriteBinding;blocking?:boolean;scale_range?:readonly [number,number];id?:string;region?:string;exclude_regions?:string[];max_slope_deg?:number;near?:{population:string;distance_m:number}};
 export type SceneProp={id:string;point:XY;asset:SpriteBinding;scale:number;yaw_deg:number;blocking:boolean};
 export type StudyPlacement=Placement&{blocking:boolean};
 export type Structure={center:XY;size_m:Vec3;elevation_offset_m:number;id?:string;walkable?:boolean};
 export type SurfaceEndpoint={surface:string;point:XY};
 export type SurfaceLink={from:SurfaceEndpoint;to:SurfaceEndpoint};
-export type ScenePlan={schema:"atlas-worlds-study/1";name:string;seed:number;spacing_m:.5|1|2;hills:Hill[];paths:Path[];populations:Population[];structures:Structure[];materials?:MaterialBinding[];links?:SurfaceLink[];props?:SceneProp[];room_templates?:RoomTemplate[];rooms?:RoomInstance[];room_connections?:RoomConnection[]};
+export type ScenePlan={schema:"atlas-worlds-study/1";name:string;seed:number;spacing_m:.5|1|2;hills:Hill[];paths:Path[];populations:Population[];structures:Structure[];materials?:MaterialBinding[];links?:SurfaceLink[];props?:SceneProp[];room_templates?:RoomTemplate[];rooms?:RoomInstance[];room_connections?:RoomConnection[];regions?:SemanticRegion[]};
 const shape=(o:unknown,keys:string[],optional:string[]=[])=>!!o&&typeof o==="object"&&!Array.isArray(o)&&keys.every(k=>Object.hasOwn(o,k))&&Object.keys(o).every(k=>keys.includes(k)||optional.includes(k));
 const bounded=(n:unknown,min:number,max:number)=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
 const xy=(p:unknown):p is XY=>Array.isArray(p)&&p.length===2&&bounded(p[0],-23,23)&&bounded(p[1],-15,15);
 const list=(v:unknown,n:number)=>Array.isArray(v)&&v.length<=n;
 export function parseScenePlan(raw:unknown):ScenePlan{
  const p=raw as ScenePlan;
- assert(shape(p,["schema","name","seed","spacing_m","hills","paths","populations","structures"],["materials","links","props","room_templates","rooms","room_connections"])&&p.schema==="atlas-worlds-study/1"&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=80&&Number.isSafeInteger(p.seed)&&bounded(p.seed,0,2147483647)&&[.5,1,2].includes(p.spacing_m),"Invalid study manifest");
+ assert(shape(p,["schema","name","seed","spacing_m","hills","paths","populations","structures"],["materials","links","props","room_templates","rooms","room_connections","regions"])&&p.schema==="atlas-worlds-study/1"&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=80&&Number.isSafeInteger(p.seed)&&bounded(p.seed,0,2147483647)&&[.5,1,2].includes(p.spacing_m),"Invalid study manifest");
  assert(list(p.hills,12)&&list(p.paths,8)&&list(p.populations,8)&&list(p.structures,32),"Study feature budget exceeded");
  for(const h of p.hills)assert(shape(h,["center","radius_m","height_m"])&&xy(h.center)&&bounded(h.radius_m,1,32)&&bounded(h.height_m,-2,6),"Invalid hill");
  for(const path of p.paths)assert(shape(path,["points","width_m"])&&list(path.points,32)&&path.points.length>=2&&path.points.every(xy)&&bounded(path.width_m,.5,8),"Invalid path");
- for(const pop of p.populations){assert(shape(pop,["center","radius_m","spacing_m","density"],["asset","blocking","scale_range"])&&xy(pop.center)&&bounded(pop.radius_m,1,32)&&bounded(pop.spacing_m,.5,8)&&bounded(pop.density,0,1),"Invalid population");if(pop.asset)validateSprite(pop.asset);assert(pop.blocking===undefined||typeof pop.blocking==="boolean","Invalid population blocking policy");if(pop.scale_range!==undefined)assert(Array.isArray(pop.scale_range)&&pop.scale_range.length===2&&pop.scale_range.every(n=>bounded(n,.25,4))&&pop.scale_range[0]<=pop.scale_range[1],"Invalid population scale range");}
+ const regionIds=new Set<string>(),populationIds=new Set<string>();
+ const identifier=(v:unknown)=>typeof v==="string"&&/^[a-z][a-z0-9-]{0,47}$/.test(v);
+ if(p.regions!==undefined){assert(list(p.regions,24),"Region budget exceeded");for(const r of p.regions){assert(shape(r,["id","name","min","max","tags"])&&identifier(r.id)&&!regionIds.has(r.id)&&typeof r.name==="string"&&r.name.length>0&&r.name.length<=80&&xy(r.min)&&xy(r.max)&&r.max[0]-r.min[0]>=.5&&r.max[1]-r.min[1]>=.5&&list(r.tags,12)&&r.tags.every(t=>typeof t==="string"&&t.length>0&&t.length<=48),"Invalid or duplicate region");regionIds.add(r.id);}}
+ for(const pop of p.populations){assert(shape(pop,["center","radius_m","spacing_m","density"],["asset","blocking","scale_range","id","region","exclude_regions","max_slope_deg","near"])&&xy(pop.center)&&bounded(pop.radius_m,1,32)&&bounded(pop.spacing_m,.5,8)&&bounded(pop.density,0,1),"Invalid population");if(pop.asset)validateSprite(pop.asset);assert(pop.blocking===undefined||typeof pop.blocking==="boolean","Invalid population blocking policy");if(pop.scale_range!==undefined)assert(Array.isArray(pop.scale_range)&&pop.scale_range.length===2&&pop.scale_range.every(n=>bounded(n,.25,4))&&pop.scale_range[0]<=pop.scale_range[1],"Invalid population scale range");
+  assert(pop.region===undefined||regionIds.has(pop.region),"Unknown population region");assert(pop.exclude_regions===undefined||list(pop.exclude_regions,24)&&pop.exclude_regions.every(r=>regionIds.has(r))&&new Set(pop.exclude_regions).size===pop.exclude_regions.length,"Invalid excluded regions");
+  assert(pop.max_slope_deg===undefined||bounded(pop.max_slope_deg,0,90),"Invalid population slope limit");
+  if(pop.near!==undefined)assert(shape(pop.near,["population","distance_m"])&&populationIds.has(pop.near.population)&&bounded(pop.near.distance_m,.25,12),"Population dependency must reference an earlier named population");
+  if(pop.id!==undefined){assert(identifier(pop.id)&&!populationIds.has(pop.id),"Invalid or duplicate population ID");populationIds.add(pop.id);}
+ }
  if(p.props!==undefined){assert(list(p.props,64),"Invalid explicit props");const ids=new Set<string>();for(const prop of p.props){assert(shape(prop,["id","point","asset","scale","yaw_deg","blocking"])&&typeof prop.id==="string"&&/^[a-z][a-z0-9-]{0,47}$/.test(prop.id)&&!ids.has(prop.id)&&xy(prop.point)&&bounded(prop.scale,.25,4)&&bounded(prop.yaw_deg,0,360)&&prop.yaw_deg<360&&typeof prop.blocking==="boolean","Invalid explicit prop");validateSprite(prop.asset);ids.add(prop.id);}}
  const ids=new Set<string>(["ground"]);for(const b of p.structures){assert(shape(b,["center","size_m","elevation_offset_m"],["id","walkable"])&&xy(b.center)&&Array.isArray(b.size_m)&&b.size_m.length===3&&b.size_m.every(n=>bounded(n,.25,12))&&bounded(b.elevation_offset_m,-3,8)&&Math.abs(b.center[0])+b.size_m[0]/2<=24&&Math.abs(b.center[1])+b.size_m[1]/2<=16,"Invalid structure");
   assert(b.walkable===undefined||typeof b.walkable==="boolean","Invalid walkable flag");assert(!b.walkable||b.id!==undefined,"Walkable structure requires stable ID");if(b.id!==undefined){assert(typeof b.id==="string"&&/^[a-z][a-z0-9-]{0,47}$/.test(b.id)&&!ids.has(b.id),"Invalid or duplicate structure ID");ids.add(b.id);}}
@@ -43,19 +52,22 @@ export function roadWeight(p:ScenePlan,x:number,y:number){let w=0;for(const road
 function weights(p:ScenePlan,x:number,y:number):Weights{const w=Math.round(roadWeight(p,x,y)*TOTAL);return p.materials?[0,0,TOTAL-w,w]:[w,0];}
 export function roomLayout(p:ScenePlan){return compileRooms(p.room_templates,p.rooms,(x,y)=>elevation(p,x,y),p.room_connections);}
 export function sceneStructures(p:ScenePlan):(Structure|RoomPart)[]{return [...p.structures,...roomLayout(p).parts];}
+export function regionContains(r:SemanticRegion,x:number,y:number){return x>=r.min[0]&&x<=r.max[0]&&y>=r.min[1]&&y<=r.max[1];}
+export function slopeDegrees(p:ScenePlan,x:number,y:number){const s=.125,dx=(elevation(p,x+s,y)-elevation(p,x-s,y))/(2*s),dy=(elevation(p,x,y+s)-elevation(p,x,y-s))/(2*s);return Math.atan(Math.hypot(dx,dy))*180/Math.PI;}
 export function planPlacements(p:ScenePlan):StudyPlacement[]{
- const structures=sceneStructures(p);
+ const structures=sceneStructures(p),regions=new Map((p.regions??[]).map(r=>[r.id,r])),populations=new Map<string,StudyPlacement[]>();
  const out:StudyPlacement[]=(p.props??[]).map(prop=>({id:"prop:"+prop.id,definition:prop.asset,position:[...prop.point,elevation(p,...prop.point)],scale:prop.scale,yaw_deg:prop.yaw_deg,blocking:prop.blocking}));
  for(const [i,pop] of p.populations.entries()){
-  const blocking=pop.blocking??true,layerStart=out.length;
+  const blocking=pop.blocking??true,layerStart=out.length,region=pop.region?regions.get(pop.region):undefined,excluded=(pop.exclude_regions??[]).map(id=>regions.get(id)!),near=pop.near?populations.get(pop.near.population):undefined;
   // A decorative layer may coexist with a canopy layer. Blocking populations
   // retain shared spacing; decorative populations enforce their own spacing.
   for(let ix=0;ix<=Math.floor(46/pop.spacing_m);ix++)for(let iy=0;iy<=Math.floor(30/pop.spacing_m);iy++){
    const x=-23+ix*pop.spacing_m,y=-15+iy*pop.spacing_m;
-   if(distance([x,y],pop.center)>pop.radius_m||roadWeight(p,x,y)>.1||latticeHash(Math.round(x*100),Math.round(y*100),i,p.seed)/4294967296>=pop.density||structures.some(b=>Math.abs(x-b.center[0])<b.size_m[0]/2+.5&&Math.abs(y-b.center[1])<b.size_m[1]/2+.5)||out.some((a,j)=>(blocking?a.blocking:j>=layerStart)&&Math.hypot(x-a.position[0],y-a.position[1])<pop.spacing_m-1e-8))continue;
+   if(region&&!regionContains(region,x,y)||excluded.some(r=>regionContains(r,x,y))||pop.max_slope_deg!==undefined&&slopeDegrees(p,x,y)>pop.max_slope_deg||pop.near&&(!near||!near.some(a=>Math.hypot(x-a.position[0],y-a.position[1])<=pop.near!.distance_m))||distance([x,y],pop.center)>pop.radius_m||roadWeight(p,x,y)>.1||latticeHash(Math.round(x*100),Math.round(y*100),i,p.seed)/4294967296>=pop.density||structures.some(b=>Math.abs(x-b.center[0])<b.size_m[0]/2+.5&&Math.abs(y-b.center[1])<b.size_m[1]/2+.5)||out.some((a,j)=>(blocking?a.blocking:j>=layerStart)&&Math.hypot(x-a.position[0],y-a.position[1])<pop.spacing_m-1e-8))continue;
    assert(out.length<1024,"Study population exceeds instance budget");const range=pop.scale_range??[2,2],u=latticeHash(Math.round(x*100),Math.round(y*100),i,p.seed^0x53a9b271)/4294967296;
-   out.push({id:"study:"+i+":"+ix+","+iy,definition:pop.asset??"diagnostic-marker/1",position:[x,y,elevation(p,x,y)],scale:range[0]+(range[1]-range[0])*u,blocking});
+   out.push({id:"study:"+(pop.id??i)+":"+ix+","+iy,definition:pop.asset??"diagnostic-marker/1",position:[x,y,elevation(p,x,y)],scale:range[0]+(range[1]-range[0])*u,blocking});
   }
+  if(pop.id)populations.set(pop.id,out.slice(layerStart));
  }
  return out;
 }
@@ -95,6 +107,7 @@ export function buildStructures(p:ScenePlan,showRoofs=true):StudyMesh[]{
 }
 const defaults={schema:"atlas-worlds-study/1" as const,seed:18472,spacing_m:1 as const};
 export const examples:Record<string,ScenePlan>={
+ regional:{...defaults,name:"Regional woodland composition",hills:[{center:[-13,5],radius_m:13,height_m:3}],paths:[{points:[[-23,-1],[23,-1]],width_m:3}],regions:[{id:"woods",name:"Woodland",min:[-21,2],max:[6,14],tags:["forest"]},{id:"clearing",name:"Clearing",min:[-9,6],max:[-3,11],tags:["clearing"]}],populations:[{id:"canopy",region:"woods",exclude_regions:["clearing"],center:[-8,8],radius_m:25,spacing_m:3,density:.9,max_slope_deg:24},{id:"understory",region:"woods",exclude_regions:["clearing"],center:[-8,8],radius_m:25,spacing_m:1.5,density:.8,near:{population:"canopy",distance_m:2.5},blocking:false,scale_range:[.3,.65]}],structures:[]},
  connected:{...defaults,name:"Connected roadside inn",hills:[],paths:[{points:[[-23,-6],[23,-6]],width_m:3}],populations:[],structures:[],room_templates:[{id:"inn-room",size_m:[9,7],wall_height_m:3,wall_thickness_m:.5,doors:[{id:"passage",side:"east",offset_m:0,width_m:3,height_m:2.4},{id:"entry",side:"south",offset_m:0,width_m:3,height_m:2.4}],roof:true}],rooms:[{id:"common",template:"inn-room",center:[-4.5,0],turns:0,ground_entrances:["entry"]},{id:"guest",template:"inn-room",center:[4.5,0],turns:2,ground_entrances:[]}],room_connections:[{from:{room:"common",door:"passage"},to:{room:"guest",door:"passage"}}]},
  rooms:{...defaults,name:"Modular roadside rooms",hills:[],paths:[{points:[[-23,0],[23,0]],width_m:3}],populations:[],structures:[],room_templates:[{id:"hall",size_m:[9,7],wall_height_m:3,wall_thickness_m:.5,doors:[{id:"entry",side:"south",offset_m:0,width_m:3,height_m:2.4}],roof:true}],rooms:[{id:"west",template:"hall",center:[-9,6],turns:0,ground_entrances:["entry"]},{id:"east",template:"hall",center:[9,-6],turns:2,ground_entrances:["entry"]}]},
  forest:{...defaults,name:"Woodland trail",hills:[{center:[-12,7],radius_m:18,height_m:3},{center:[14,-6],radius_m:15,height_m:2}],paths:[{points:[[-23,-8],[-9,-3],[3,4],[22,9]],width_m:2.5}],populations:[{center:[0,0],radius_m:26,spacing_m:3,density:.7}],structures:[]},
