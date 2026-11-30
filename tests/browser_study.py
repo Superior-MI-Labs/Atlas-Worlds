@@ -93,6 +93,26 @@ with sync_playwright() as p:
     assert len(json.loads(page.locator("#plan").input_value())["hills"])==2
     page.locator("#cancelEdits").click()
     assert len(json.loads(page.locator("#plan").input_value())["hills"])==1
+    def local_model(route):
+        if route.request.method=="OPTIONS":
+            route.fulfill(status=204,headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"content-type"});return
+        if route.request.url.endswith("/api/tags"):
+            reply={"models":[{"name":"fixture:latest","size":1000},{"name":"fixture:cloud","size":1000}]}
+        else:
+            body=route.request.post_data_json;packet=json.loads(body["messages"][1]["content"]);assert packet["instruction"]=="Rename the regional scene"
+            batch=packet["example_response"];batch["commands"]=[{"op":"set","field":"name","value":"AI regional preview"}]
+            reply={"done":True,"message":{"content":json.dumps(batch)}}
+        route.fulfill(status=200,content_type="application/json",body=json.dumps(reply),headers={"access-control-allow-origin":"*"})
+    page.route("http://127.0.0.1:11434/api/**",local_model)
+    page.locator("summary",has_text="Local AI").click();page.locator("#connectModel").click()
+    page.wait_for_function("document.querySelector('#localModel').options.length===1")
+    page.locator("#worldInstruction").fill("Rename the regional scene")
+    rev=canvas.get_attribute("data-scene-revision");page.locator("#generateModel").click()
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert canvas.get_attribute("data-scene-revision")==rev
+    assert json.loads(page.locator("#plan").input_value())["name"]=="AI regional preview"
+    page.locator("#cancelEdits").click()
+    assert json.loads(page.locator("#plan").input_value())["name"]=="Regional woodland composition"
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()

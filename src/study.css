@@ -4,3 +4,5 @@
 .study #editCommands{height:170px}.study #editRevision{font-size:12px;color:#a4e4d2;font-weight:600}.study #editStatus{font-size:11px;color:#a4e4d2}.study canvas[data-edit-preview=true]{outline:2px solid #f3b65b;outline-offset:-2px}
 
 .study #worldInstruction{height:92px}.study #assetResults,.study #propAsset{width:100%;max-width:100%}.study #qualifiedAssets{font-size:11px;padding-left:17px;overflow-wrap:anywhere}.study #regionStats,.study #toolStatus,.study #assetSearchStatus{font-size:11px;color:#a4e4d2}.study #assetQuery{min-width:0;width:145px}
+
+.study #localModel{width:100%;max-width:100%}.study #modelStatus,.study #localModelHelp{font-size:11px;color:#a4e4d2}
