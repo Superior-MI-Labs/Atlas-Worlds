@@ -1,5 +1,5 @@
 import {assert,type Vec3} from "../terrain/field.ts";
-import {elevation,structureBase,planPlacements,type ScenePlan,type XY,type SurfaceEndpoint} from "./scene-plan.ts";
+import {elevation,structureBase,planPlacements,roomLayout,type ScenePlan,type XY,type SurfaceEndpoint} from "./scene-plan.ts";
 export type GridKind="square"|"hex";
 export type Cell={id:string;surface:string;position:Vec3;corners:Vec3[];neighbors:string[]};
 export type GameplayProjection={schema:"atlas-worlds-study-grid/1";grid:GridKind;cell_m:number;cells:Cell[];links:{from:string;to:string}[];unresolved_links:number};
@@ -8,7 +8,7 @@ const dist=(a:Vec3,b:Vec3)=>Math.hypot(...a.map((v,i)=>v-b[i]));
 export function projectGameplay(p:ScenePlan,grid:GridKind,cell_m:number):GameplayProjection{
  assert(["square","hex"].includes(grid)&&[1,1.5,2,3].includes(cell_m),"Unsupported gameplay projection");
  const surfaces=[{id:"ground",bounds:[-24,24,-16,16],height:(x:number,y:number)=>elevation(p,x,y)}];
- const solids=p.structures.map(b=>{const [x,y]=b.center,[w,h,t]=b.size_m,z=structureBase(p,b);return {id:b.id,walkable:b.walkable,bounds:[x-w/2,x+w/2,y-h/2,y+h/2],bottom:z,top:z+t};});
+ const layout=roomLayout(p),solids=[...p.structures,...layout.parts].map(b=>{const [x,y]=b.center,[w,h,t]=b.size_m,z=structureBase(p,b);return {id:b.id,walkable:b.walkable,bounds:[x-w/2,x+w/2,y-h/2,y+h/2],bottom:z,top:z+t};});
  for(const b of solids)if(b.walkable)surfaces.push({id:b.id!,bounds:b.bounds,height:()=>b.top});
  const objects=planPlacements(p).filter(o=>o.blocking),cells:Cell[]=[],byKey=new Map<string,Cell>(),offsets=grid==="square"?[[1,0],[-1,0],[0,1],[0,-1]]:[[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];
  const radius=cell_m/Math.sqrt(3),center=(q:number,r:number):XY=>grid==="square"?[q*cell_m,r*cell_m]:[cell_m*(q+r/2),r*radius*1.5];
@@ -37,7 +37,7 @@ export function projectGameplay(p:ScenePlan,grid:GridKind,cell_m:number):Gamepla
  }
  const nearest=(e:SurfaceEndpoint)=>cells.filter(c=>c.surface===e.surface).map(c=>({c,d:Math.hypot(c.position[0]-e.point[0],c.position[1]-e.point[1])})).sort((a,b)=>a.d-b.d||a.c.id.localeCompare(b.c.id)).find(v=>v.d<=cell_m)?.c;
  const links:GameplayProjection["links"]=[];let unresolved_links=0;
- for(const l of p.links??[]){const a=nearest(l.from),b=nearest(l.to);if(!a||!b){unresolved_links++;continue;}if(!a.neighbors.includes(b.id)){a.neighbors.push(b.id);b.neighbors.push(a.id);links.push({from:a.id,to:b.id});}}
+ for(const l of [...(p.links??[]),...layout.links]){const a=nearest(l.from),b=nearest(l.to);if(!a||!b){unresolved_links++;continue;}if(!a.neighbors.includes(b.id)){a.neighbors.push(b.id);b.neighbors.push(a.id);links.push({from:a.id,to:b.id});}}
  return {schema:"atlas-worlds-study-grid/1",grid,cell_m,cells,links,unresolved_links};
 }
 export function findRoute(g:GameplayProjection,from:string,to:string):Cell[]{
