@@ -47,6 +47,16 @@ with sync_playwright() as p:
     page.locator("#plan").fill('{"schema":"invalid"}');page.locator("#applyPlan").click()
     page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Rejected')")
     assert page.locator("#studyView").get_attribute("data-terrain-triangles")=="12288"
+    page.locator("#example").select_option("rooms")
+    page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Modular roadside rooms')")
+    parts=int(canvas.get_attribute("data-room-parts"));assert parts>0
+    before=int(canvas.get_attribute("data-visible-room-parts"));assert before==parts-2
+    page.locator("#cellSize").select_option("1")
+    assert "2 explicit links" in page.locator("#gridStatus").text_content()
+    count=canvas.get_attribute("data-game-cells");room_plan=json.loads(page.locator("#plan").input_value())
+    page.locator("#showRoofs").check();assert int(canvas.get_attribute("data-visible-room-parts"))==parts
+    assert canvas.get_attribute("data-game-cells")==count and json.loads(page.locator("#plan").input_value())==room_plan
+    page.locator("#showRoofs").uncheck()
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()
