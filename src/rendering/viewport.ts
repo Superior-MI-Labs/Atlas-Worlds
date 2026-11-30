@@ -13,6 +13,7 @@ export class Viewport{
  readonly renderer:THREE.WebGLRenderer;
  readonly canvas:HTMLCanvasElement;
  #scene=new THREE.Scene();
+ #guideLines:THREE.LineSegments[]=[];
  #camera=new THREE.OrthographicCamera(-1,1,1,-1,.1,300);
  #target=new THREE.Vector3(0,0,0);
  #yaw=-Math.PI/4;
@@ -138,7 +139,12 @@ export class Viewport{
  setMode(mode:ViewMode){this.#viewMode=mode;for(const m of this.#meshes.values())this.#applyView(m);this.canvas.dataset.viewMode=mode;this.draw();}
  region(lo:Vec3|null,hi?:Vec3){this.#regionBox.visible=!!lo;if(lo&&hi)this.#regionBox.box.set(new THREE.Vector3(...lo),new THREE.Vector3(...hi));}
  showBounds(show:boolean){this.#showBounds=show;this.#bounds.visible=show;this.draw();}
+ guideLines(groups:readonly {segments:readonly (readonly [Vec3,Vec3])[];color:number;opacity:number}[]){
+  for(const line of this.#guideLines){this.#scene.remove(line);line.geometry.dispose();(line.material as THREE.Material).dispose();}this.#guideLines=[];
+  for(const g of groups){if(!g.segments.length)continue;const geometry=new THREE.BufferGeometry();geometry.setAttribute("position",new THREE.Float32BufferAttribute(g.segments.flatMap(s=>s.flatMap(p=>[p[0],p[1],p[2]+.035])),3));const line=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({color:g.color,transparent:true,opacity:g.opacity,depthWrite:false}));this.#guideLines.push(line);this.#scene.add(line);}
+ }
  setDomain(domain:WorldDomain){
+  this.guideLines([]);
   this.#domain=domain;for(const m of this.#meshes.values()){this.#scene.remove(m);m.geometry.dispose();}this.#meshes.clear();
   this.#bounds.box.set(new THREE.Vector3().fromArray(domain.min.map(v=>v*domain.spacing)),new THREE.Vector3().fromArray(domain.max.map(v=>v*domain.spacing)));this.#bounds.visible=this.#showBounds;
   this.reset();
