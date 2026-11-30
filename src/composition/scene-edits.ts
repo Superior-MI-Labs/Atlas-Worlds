@@ -1,7 +1,7 @@
 import {assert} from "../terrain/field.ts";
 import {parseScenePlan,planPlacements,type ScenePlan} from "./scene-plan.ts";
-const collections=["hills","paths","populations","structures","links","props","room_templates","rooms","room_connections","regions"] as const;
-type Collection=typeof collections[number];
+export const collections=["hills","paths","populations","structures","links","props","room_templates","rooms","room_connections","regions"] as const;
+export type Collection=typeof collections[number];
 const fields=["name","seed","spacing_m","materials"] as const;
 type Field=typeof fields[number];
 export type EditCommand={op:"set";field:Field;value:unknown}|{op:"append";collection:Collection;value:unknown}|{op:"replace";collection:Collection;index:number;value:unknown}|{op:"remove";collection:Collection;index:number};
@@ -33,9 +33,19 @@ export function evaluateEdits(plan:ScenePlan,revision:number,raw:unknown):SceneP
  return validated(draft);
 }
 const equal=(a:ScenePlan,b:ScenePlan)=>JSON.stringify(a)===JSON.stringify(b);
+export const MAX_PROJECT_BYTES=2*1024*1024;
+export type SceneProject={schema:"atlas-worlds-study-project/1";scene:ScenePlan;undo:ScenePlan[];redo:ScenePlan[]};
+export function parseProject(text:string):SceneProject{
+ assert(new TextEncoder().encode(text).byteLength<=MAX_PROJECT_BYTES,"Project exceeds 2 MiB");const raw=JSON.parse(text) as SceneProject;
+ assert(shape(raw,["schema","scene","undo","redo"])&&raw.schema==="atlas-worlds-study-project/1"&&Array.isArray(raw.undo)&&Array.isArray(raw.redo)&&raw.undo.length+raw.redo.length<=20,"Invalid project or history budget");
+ return {schema:raw.schema,scene:validated(raw.scene),undo:raw.undo.map(validated),redo:raw.redo.map(validated)};
+}
 export class SceneSession{
  #current:ScenePlan;#revision=0;#id=crypto.randomUUID();#undo:ScenePlan[]=[];#redo:ScenePlan[]=[];#pending:ScenePlan|null=null;
  constructor(initial:unknown){this.#current=validated(initial);}
+ static fromProject(text:string){const project=parseProject(text),s=new SceneSession(project.scene);s.#undo=project.undo;s.#redo=project.redo;return s;}
+ project():SceneProject{assert(!this.#pending,"Resolve the current preview first");return {schema:"atlas-worlds-study-project/1",scene:this.current,undo:structuredClone(this.#undo),redo:structuredClone(this.#redo)};}
+ serializeProject(){const text=JSON.stringify(this.project(),null,2);assert(new TextEncoder().encode(text).byteLength<=MAX_PROJECT_BYTES,"Project exceeds 2 MiB; export scene JSON instead");return text;}
  get id(){return this.#id;}
  get revision(){return this.#revision;}
  get current(){return structuredClone(this.#current);}

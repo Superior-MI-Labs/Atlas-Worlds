@@ -1,5 +1,6 @@
 from playwright.sync_api import sync_playwright
 import json
+from pathlib import Path
 with sync_playwright() as p:
     browser=p.chromium.launch(args=["--no-sandbox","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"])
     page=browser.new_page(viewport={"width":1280,"height":850})
@@ -113,6 +114,23 @@ with sync_playwright() as p:
     assert json.loads(page.locator("#plan").input_value())["name"]=="AI regional preview"
     page.locator("#cancelEdits").click()
     assert json.loads(page.locator("#plan").input_value())["name"]=="Regional woodland composition"
+    page.locator("#hierarchyFilter").fill("clearing")
+    page.locator("#worldHierarchy button",has_text="Clearing").click()
+    page.locator('#recordFields input[data-field="name"]').fill("Glade")
+    page.locator("#previewRecord").click()
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert json.loads(page.locator("#plan").input_value())["regions"][1]["name"]=="Glade"
+    page.locator("#stageApply").click()
+    page.locator("#undoScene").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
+    assert json.loads(page.locator("#plan").input_value())["regions"][1]["name"]=="Clearing"
+    with page.expect_download() as save:page.locator("#saveProject").click()
+    project=Path(save.value.path()).read_bytes();assert json.loads(project)["redo"][-1]["regions"][1]["name"]=="Glade"
+    page.locator("#example").select_option("forest");page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Woodland trail')")
+    page.locator("#projectFile").set_input_files({"name":"project.json","mimeType":"application/json","buffer":project})
+    page.wait_for_function("document.querySelector('#projectStatus').textContent.includes('history restored')")
+    assert canvas.get_attribute("data-scene-revision")=="0"
+    page.locator("#redoScene").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
+    assert json.loads(page.locator("#plan").input_value())["regions"][1]["name"]=="Glade"
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()
