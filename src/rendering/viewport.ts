@@ -120,11 +120,11 @@ export class Viewport{
   if(hit.object===this.#markers)return this.#markerIds[hit.instanceId??-1]??null;
   return [...this.#sprites].find(([,p])=>p.sprite===hit.object)?.[0]??null;
  }
- pick(clientX:number,clientY:number):Vec3|null{
+ pick(clientX:number,clientY:number,terrainOnly=false):Vec3|null{
   const rect=this.canvas.getBoundingClientRect();if(this.rotating||!rect.width||!rect.height)return null;
   if(clientX<rect.left||clientX>rect.right||clientY<rect.top||clientY>rect.bottom)return null;
   this.#ray.setFromCamera(new THREE.Vector2((clientX-rect.left)/rect.width*2-1,1-(clientY-rect.top)/rect.height*2),this.#camera);
-  const hit=this.#ray.intersectObjects([...this.#meshes.values()],false)[0];
+  const hit=this.#ray.intersectObjects([...this.#meshes.values()].filter(m=>!terrainOnly||m.userData.surfaceDetail),false)[0];
   return hit?[hit.point.x,hit.point.y,hit.point.z]:null;
  }
  brush(point:Vec3|null,radius:number,mode:BrushMode,falloff=0){

@@ -84,6 +84,15 @@ with sync_playwright() as p:
     page.locator("#redoScene").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready · Revised')")
     page.locator("#previewEdits").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Stale edit batch')")
     assert canvas.get_attribute("data-edit-preview")=="false"
+    page.locator("#example").select_option("regional")
+    page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Regional woodland composition')")
+    assert canvas.get_attribute("data-region-count")=="2"
+    page.locator("#sceneTool").select_option("hill")
+    box=canvas.bounding_box();page.mouse.click(box["x"]+box["width"]*.5,box["y"]+box["height"]*.5)
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert len(json.loads(page.locator("#plan").input_value())["hills"])==2
+    page.locator("#cancelEdits").click()
+    assert len(json.loads(page.locator("#plan").input_value())["hills"])==1
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()

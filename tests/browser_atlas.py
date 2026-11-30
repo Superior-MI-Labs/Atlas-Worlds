@@ -182,6 +182,15 @@ with sync_playwright() as p:
     assert json.loads(study.locator("#plan").input_value())==reference
     study.locator("#gameGrid").select_option("hex")
     assert int(study.locator("#studyView").get_attribute("data-game-cells"))>0
+    study.locator("#assetQuery").fill("fixture fern");study.locator("#assetSearch").click()
+    study.wait_for_function("document.querySelector('#assetResults').options.length===1")
+    study.locator("#qualifyAsset").click()
+    study.wait_for_function("document.querySelector('#assetSearchStatus').textContent==='Verified exact Atlas archive'")
+    study.locator("#worldInstruction").fill("Add ferns beside the trail")
+    request=download(study,"#exportRequest")
+    assert request["qualified_assets"][0]["binding"]["ref"]["archive_sha256"]==digest
+    assert request["context"]["scene"]==reference
+    assert request["example_response"]["session_id"]==request["context"]["session_id"]
     assert not study_errors,study_errors
     bad,bad_errors=setup(browser,True)
     bad.locator("#catalogToggle").click()
