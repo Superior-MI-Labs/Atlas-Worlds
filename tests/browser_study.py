@@ -9,6 +9,10 @@ with sync_playwright() as p:
     page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
     assert page.locator("#studyView").get_attribute("data-terrain-triangles")=="3072"
     original=json.loads(page.locator("#plan").input_value())
+    assert int(page.locator("#studyView").get_attribute("data-grounded-count"))>0
+    page.locator("#contactShadows").uncheck()
+    assert page.locator("#studyView").get_attribute("data-contact-shadows")=="off"
+    page.locator("#contactShadows").check()
     canvas=page.locator("#studyView")
     assert canvas.get_attribute("data-surface-detail")=="384x256"
     page.locator("#surfaceDetail").select_option("vertex")
