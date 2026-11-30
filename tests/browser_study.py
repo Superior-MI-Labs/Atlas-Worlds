@@ -57,6 +57,15 @@ with sync_playwright() as p:
     page.locator("#showRoofs").check();assert int(canvas.get_attribute("data-visible-room-parts"))==parts
     assert canvas.get_attribute("data-game-cells")==count and json.loads(page.locator("#plan").input_value())==room_plan
     page.locator("#showRoofs").uncheck()
+    page.locator("#example").select_option("connected")
+    page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Connected roadside inn')")
+    assert "1 connected passages" in page.locator("#assemblyStats").text_content()
+    assert "2 explicit links" in page.locator("#gridStatus").text_content()
+    joined=json.loads(page.locator("#plan").input_value());assert len(joined["room_connections"])==1
+    joined["rooms"][1]["center"][0]+=1
+    page.locator("#plan").fill(json.dumps(joined));page.locator("#applyPlan").click()
+    page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('thresholds must coincide')")
+    assert "1 connected passages" in page.locator("#assemblyStats").text_content()
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()
