@@ -14,7 +14,14 @@ with sync_playwright() as p:
     page.locator("#example").select_option("dungeon")
     page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Raised halls')")
     assert len(json.loads(page.locator("#plan").input_value())["structures"])==7
+    page.locator("#gameGrid").select_option("square")
+    assert int(page.locator("#studyView").get_attribute("data-game-cells"))>0
+    assert "explicit links" in page.locator("#gridStatus").text_content()
+    count=page.locator("#studyView").get_attribute("data-game-cells")
     page.locator("#backend").select_option("heightfield")
+    assert page.locator("#studyView").get_attribute("data-game-cells")==count
+    page.locator("#gameGrid").select_option("hex")
+    assert int(page.locator("#studyView").get_attribute("data-game-cells"))>0
     page.locator("#resolution").select_option(".5")
     page.wait_for_function("document.querySelector('#studyView').dataset.terrainTriangles==='12288'")
     page.locator("#plan").fill('{"schema":"invalid"}');page.locator("#applyPlan").click()
