@@ -169,6 +169,15 @@ with sync_playwright() as p:
     assert all(p["asset"]["ref"]["archive_sha256"]==digest for p in reference["populations"]+reference["props"])
     assert int(study.locator("#studyView").get_attribute("data-decorative-count"))>0
     assert int(study.locator("#studyView").get_attribute("data-sprites"))>0
+    cv=study.locator("#studyView")
+    assert cv.get_attribute("data-grounded-count")==cv.get_attribute("data-sprites")
+    assert cv.get_attribute("data-contact-shadows")=="on"
+    with_shadows=cv.screenshot()
+    study.locator("#contactShadows").uncheck()
+    assert cv.get_attribute("data-contact-shadows")=="off"
+    assert cv.screenshot()!=with_shadows
+    assert json.loads(study.locator("#plan").input_value())==reference
+    study.locator("#contactShadows").check()
     study.locator("#backend").select_option("volume")
     assert json.loads(study.locator("#plan").input_value())==reference
     study.locator("#gameGrid").select_option("hex")

@@ -32,7 +32,7 @@ export class Viewport{
  #meshes=new Map<string,THREE.Mesh<THREE.BufferGeometry,THREE.Material>>();
  #materials={shaded:new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}),flat:new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,flatShading:true}),solid:new THREE.MeshBasicMaterial({vertexColors:true}),wireframe:new THREE.MeshBasicMaterial({color:0x9fe5d6,wireframe:true})};
  #atlasMaterial=new AtlasSurfaceMaterial();
- #detailMaterial=new AtlasSurfaceMaterial();#hasDetail=false;
+ #detailMaterial=new AtlasSurfaceMaterial();#hasDetail=false;#hasContact=false;
  #projection:CameraProjection="editor";#editorAngles:readonly [number,number]|null=null;
  #atlasTextures=new Map<HTMLCanvasElement,THREE.Texture>();
  #markerIds:string[]=[];
@@ -89,6 +89,7 @@ export class Viewport{
  #texture(image:ResolvedImage){let t=this.#atlasTextures.get(image.canvas);if(!t){t=makeTexture(image);this.#atlasTextures.set(image.canvas,t);}return t;}
  atlasMaterials(bindings:readonly MaterialBinding[],lookup:(b:MaterialBinding)=>ResolvedImage|undefined){for(const material of [this.#atlasMaterial,this.#detailMaterial])material.update(bindings,b=>{const image=lookup(b);return image?this.#texture(image):undefined;});}
  surfaceDetail(field:SurfaceField|null,real:boolean){this.#hasDetail=!!field;this.#detailMaterial.detail(field,real);for(const mesh of this.#meshes.values())this.#applyView(mesh);this.canvas.dataset.surfaceDetail=field?String(field.width)+"x"+field.height:"vertex";this.draw();}
+ contactShadows(field:SurfaceField|null){this.#hasContact=!!field;this.#detailMaterial.contact(field);for(const mesh of this.#meshes.values())this.#applyView(mesh);this.canvas.dataset.contactShadows=field?"on":"off";this.draw();}
  placements(items:readonly Placement[],lookup:(b:PlacementBinding)=>ResolvedImage|undefined=()=>undefined){
   const matrix=new THREE.Matrix4(),keep=new Set<string>();let count=0;this.#markerIds=[];
   for(const item of items){const [x,y,z]=item.position,b=item.definition;
@@ -140,7 +141,7 @@ export class Viewport{
   const inner=radius*(lo+hi)/2;this.canvas.dataset.brushInnerRadius=String(inner);
   if(inner<radius*.98){this.#brushInner.visible=true;this.#brushInner.position.copy(this.#brush.position);this.#brushInner.quaternion.copy(this.#brush.quaternion);this.#brushInner.scale.setScalar(inner);(this.#brushInner.material as THREE.MeshBasicMaterial).color.set(color);}
  }
-  #applyView(mesh:THREE.Mesh<THREE.BufferGeometry,THREE.Material>){const detailed=this.#hasDetail&&mesh.userData.surfaceDetail&&(this.#viewMode==="textured"||this.#viewMode==="shaded");mesh.material=detailed?this.#detailMaterial.material:this.#viewMode==="textured"?this.#atlasMaterial.material:this.#materials[this.#viewMode==="overlay"?"shaded":this.#viewMode==="mask"||this.#viewMode==="weights"?"solid":this.#viewMode];mesh.geometry.setAttribute("color",mesh.geometry.getAttribute(this.#viewMode==="mask"?"maskColor":this.#viewMode==="weights"?"weightColor":this.#viewMode==="textured"?"atlasBaseColor":"surfaceColor"));mesh.children[0].visible=this.#viewMode==="overlay";}
+  #applyView(mesh:THREE.Mesh<THREE.BufferGeometry,THREE.Material>){const detailed=(this.#hasDetail||this.#hasContact)&&mesh.userData.surfaceDetail&&(this.#viewMode==="textured"||this.#viewMode==="shaded");mesh.material=detailed?this.#detailMaterial.material:this.#viewMode==="textured"?this.#atlasMaterial.material:this.#materials[this.#viewMode==="overlay"?"shaded":this.#viewMode==="mask"||this.#viewMode==="weights"?"solid":this.#viewMode];mesh.geometry.setAttribute("color",mesh.geometry.getAttribute(this.#viewMode==="mask"?"maskColor":this.#viewMode==="weights"?"weightColor":this.#viewMode==="textured"?"atlasBaseColor":"surfaceColor"));mesh.children[0].visible=this.#viewMode==="overlay";}
  setMode(mode:ViewMode){this.#viewMode=mode;for(const m of this.#meshes.values())this.#applyView(m);this.canvas.dataset.viewMode=mode;this.draw();}
  region(lo:Vec3|null,hi?:Vec3){this.#regionBox.visible=!!lo;if(lo&&hi)this.#regionBox.box.set(new THREE.Vector3(...lo),new THREE.Vector3(...hi));}
  showBounds(show:boolean){this.#showBounds=show;this.#bounds.visible=show;this.draw();}
