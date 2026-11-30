@@ -10,7 +10,7 @@ export function projectGameplay(p:ScenePlan,grid:GridKind,cell_m:number):Gamepla
  const surfaces=[{id:"ground",bounds:[-24,24,-16,16],height:(x:number,y:number)=>elevation(p,x,y)}];
  const solids=p.structures.map(b=>{const [x,y]=b.center,[w,h,t]=b.size_m,z=structureBase(p,b);return {id:b.id,walkable:b.walkable,bounds:[x-w/2,x+w/2,y-h/2,y+h/2],bottom:z,top:z+t};});
  for(const b of solids)if(b.walkable)surfaces.push({id:b.id!,bounds:b.bounds,height:()=>b.top});
- const objects=planPlacements(p),cells:Cell[]=[],byKey=new Map<string,Cell>(),offsets=grid==="square"?[[1,0],[-1,0],[0,1],[0,-1]]:[[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];
+ const objects=planPlacements(p).filter(o=>o.blocking),cells:Cell[]=[],byKey=new Map<string,Cell>(),offsets=grid==="square"?[[1,0],[-1,0],[0,1],[0,-1]]:[[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];
  const radius=cell_m/Math.sqrt(3),center=(q:number,r:number):XY=>grid==="square"?[q*cell_m,r*cell_m]:[cell_m*(q+r/2),r*radius*1.5];
  const footprint=(x:number,y:number):XY[]=>grid==="square"?[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]].map(([a,b])=>[x+a*cell_m,y+b*cell_m]):Array.from({length:6},(_,i)=>[x+radius*Math.cos((i*60+30)*Math.PI/180),y+radius*Math.sin((i*60+30)*Math.PI/180)]);
  // Conservative rectangular footprint/clearance test; no collision inferred from sprite appearance.

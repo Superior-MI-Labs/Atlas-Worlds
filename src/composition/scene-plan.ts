@@ -7,22 +7,25 @@ import type {Placement} from "./placements.ts";
 export type XY=readonly [number,number];
 type Hill={center:XY;radius_m:number;height_m:number};
 type Path={points:XY[];width_m:number};
-type Population={center:XY;radius_m:number;spacing_m:number;density:number;asset?:SpriteBinding};
+type Population={center:XY;radius_m:number;spacing_m:number;density:number;asset?:SpriteBinding;blocking?:boolean;scale_range?:readonly [number,number]};
+export type SceneProp={id:string;point:XY;asset:SpriteBinding;scale:number;yaw_deg:number;blocking:boolean};
+export type StudyPlacement=Placement&{blocking:boolean};
 export type Structure={center:XY;size_m:Vec3;elevation_offset_m:number;id?:string;walkable?:boolean};
 export type SurfaceEndpoint={surface:string;point:XY};
 export type SurfaceLink={from:SurfaceEndpoint;to:SurfaceEndpoint};
-export type ScenePlan={schema:"atlas-worlds-study/1";name:string;seed:number;spacing_m:.5|1|2;hills:Hill[];paths:Path[];populations:Population[];structures:Structure[];materials?:MaterialBinding[];links?:SurfaceLink[]};
+export type ScenePlan={schema:"atlas-worlds-study/1";name:string;seed:number;spacing_m:.5|1|2;hills:Hill[];paths:Path[];populations:Population[];structures:Structure[];materials?:MaterialBinding[];links?:SurfaceLink[];props?:SceneProp[]};
 const shape=(o:unknown,keys:string[],optional:string[]=[])=>!!o&&typeof o==="object"&&!Array.isArray(o)&&keys.every(k=>Object.hasOwn(o,k))&&Object.keys(o).every(k=>keys.includes(k)||optional.includes(k));
 const bounded=(n:unknown,min:number,max:number)=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
 const xy=(p:unknown):p is XY=>Array.isArray(p)&&p.length===2&&bounded(p[0],-23,23)&&bounded(p[1],-15,15);
 const list=(v:unknown,n:number)=>Array.isArray(v)&&v.length<=n;
 export function parseScenePlan(raw:unknown):ScenePlan{
  const p=raw as ScenePlan;
- assert(shape(p,["schema","name","seed","spacing_m","hills","paths","populations","structures"],["materials","links"])&&p.schema==="atlas-worlds-study/1"&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=80&&Number.isSafeInteger(p.seed)&&bounded(p.seed,0,2147483647)&&[.5,1,2].includes(p.spacing_m),"Invalid study manifest");
+ assert(shape(p,["schema","name","seed","spacing_m","hills","paths","populations","structures"],["materials","links","props"])&&p.schema==="atlas-worlds-study/1"&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=80&&Number.isSafeInteger(p.seed)&&bounded(p.seed,0,2147483647)&&[.5,1,2].includes(p.spacing_m),"Invalid study manifest");
  assert(list(p.hills,12)&&list(p.paths,8)&&list(p.populations,8)&&list(p.structures,32),"Study feature budget exceeded");
  for(const h of p.hills)assert(shape(h,["center","radius_m","height_m"])&&xy(h.center)&&bounded(h.radius_m,1,32)&&bounded(h.height_m,-2,6),"Invalid hill");
  for(const path of p.paths)assert(shape(path,["points","width_m"])&&list(path.points,32)&&path.points.length>=2&&path.points.every(xy)&&bounded(path.width_m,.5,8),"Invalid path");
- for(const pop of p.populations){assert(shape(pop,["center","radius_m","spacing_m","density"],["asset"])&&xy(pop.center)&&bounded(pop.radius_m,1,32)&&bounded(pop.spacing_m,1,8)&&bounded(pop.density,0,1),"Invalid population");if(pop.asset)validateSprite(pop.asset);}
+ for(const pop of p.populations){assert(shape(pop,["center","radius_m","spacing_m","density"],["asset","blocking","scale_range"])&&xy(pop.center)&&bounded(pop.radius_m,1,32)&&bounded(pop.spacing_m,.5,8)&&bounded(pop.density,0,1),"Invalid population");if(pop.asset)validateSprite(pop.asset);assert(pop.blocking===undefined||typeof pop.blocking==="boolean","Invalid population blocking policy");if(pop.scale_range!==undefined)assert(Array.isArray(pop.scale_range)&&pop.scale_range.length===2&&pop.scale_range.every(n=>bounded(n,.25,4))&&pop.scale_range[0]<=pop.scale_range[1],"Invalid population scale range");}
+ if(p.props!==undefined){assert(list(p.props,64),"Invalid explicit props");const ids=new Set<string>();for(const prop of p.props){assert(shape(prop,["id","point","asset","scale","yaw_deg","blocking"])&&typeof prop.id==="string"&&/^[a-z][a-z0-9-]{0,47}$/.test(prop.id)&&!ids.has(prop.id)&&xy(prop.point)&&bounded(prop.scale,.25,4)&&bounded(prop.yaw_deg,0,360)&&prop.yaw_deg<360&&typeof prop.blocking==="boolean","Invalid explicit prop");validateSprite(prop.asset);ids.add(prop.id);}}
  const ids=new Set<string>(["ground"]);for(const b of p.structures){assert(shape(b,["center","size_m","elevation_offset_m"],["id","walkable"])&&xy(b.center)&&Array.isArray(b.size_m)&&b.size_m.length===3&&b.size_m.every(n=>bounded(n,.25,12))&&bounded(b.elevation_offset_m,-3,8)&&Math.abs(b.center[0])+b.size_m[0]/2<=24&&Math.abs(b.center[1])+b.size_m[1]/2<=16,"Invalid structure");
   assert(b.walkable===undefined||typeof b.walkable==="boolean","Invalid walkable flag");assert(!b.walkable||b.id!==undefined,"Walkable structure requires stable ID");if(b.id!==undefined){assert(typeof b.id==="string"&&/^[a-z][a-z0-9-]{0,47}$/.test(b.id)&&!ids.has(b.id),"Invalid or duplicate structure ID");ids.add(b.id);}}
  if(p.links!==undefined){assert(list(p.links,64),"Invalid surface links");const validEndpoint=(e:SurfaceEndpoint)=>{if(!shape(e,["surface","point"])||!xy(e.point))return false;if(e.surface==="ground")return true;const b=p.structures.find(b=>b.walkable&&b.id===e.surface);return !!b&&Math.abs(e.point[0]-b.center[0])<=b.size_m[0]/2&&Math.abs(e.point[1]-b.center[1])<=b.size_m[1]/2;};for(const l of p.links)assert(shape(l,["from","to"])&&validEndpoint(l.from)&&validEndpoint(l.to)&&l.from.surface!==l.to.surface,"Invalid explicit surface link");}
@@ -34,14 +37,22 @@ function segmentDistance(x:XY,a:XY,b:XY){const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.
 export function elevation(p:ScenePlan,x:number,y:number){return Math.max(-3,Math.min(6,p.hills.reduce((z,h)=>{const t=Math.max(0,1-distance([x,y],h.center)/h.radius_m);return z+h.height_m*t*t*(3-2*t);},.35)));}
 export function roadWeight(p:ScenePlan,x:number,y:number){let w=0;for(const road of p.paths)for(let i=1;i<road.points.length;i++){const d=segmentDistance([x,y],road.points[i-1],road.points[i]);w=Math.max(w,Math.max(0,Math.min(1,(road.width_m/2+.5-d))));}return w;}
 function weights(p:ScenePlan,x:number,y:number):Weights{const w=Math.round(roadWeight(p,x,y)*TOTAL);return p.materials?[0,0,TOTAL-w,w]:[w,0];}
-export function planPlacements(p:ScenePlan):Placement[]{
- const out:Placement[]=[];
- for(const [i,pop] of p.populations.entries())for(let x=-23;x<=23;x+=pop.spacing_m)for(let y=-15;y<=15;y+=pop.spacing_m){
- if(distance([x,y],pop.center)>pop.radius_m||roadWeight(p,x,y)>.1||latticeHash(Math.round(x*100),Math.round(y*100),i,p.seed)/4294967296>=pop.density||p.structures.some(b=>Math.abs(x-b.center[0])<b.size_m[0]/2+.5&&Math.abs(y-b.center[1])<b.size_m[1]/2+.5)||out.some(a=>Math.hypot(x-a.position[0],y-a.position[1])<pop.spacing_m))continue;
- assert(out.length<1024,"Study population exceeds instance budget");out.push({id:"study:"+out.length,definition:pop.asset??"diagnostic-marker/1",position:[x,y,elevation(p,x,y)],scale:2});
+export function planPlacements(p:ScenePlan):StudyPlacement[]{
+ const out:StudyPlacement[]=(p.props??[]).map(prop=>({id:"prop:"+prop.id,definition:prop.asset,position:[...prop.point,elevation(p,...prop.point)],scale:prop.scale,yaw_deg:prop.yaw_deg,blocking:prop.blocking}));
+ for(const [i,pop] of p.populations.entries()){
+  const blocking=pop.blocking??true,layerStart=out.length;
+  // A decorative layer may coexist with a canopy layer. Blocking populations
+  // retain shared spacing; decorative populations enforce their own spacing.
+  for(let ix=0;ix<=Math.floor(46/pop.spacing_m);ix++)for(let iy=0;iy<=Math.floor(30/pop.spacing_m);iy++){
+   const x=-23+ix*pop.spacing_m,y=-15+iy*pop.spacing_m;
+   if(distance([x,y],pop.center)>pop.radius_m||roadWeight(p,x,y)>.1||latticeHash(Math.round(x*100),Math.round(y*100),i,p.seed)/4294967296>=pop.density||p.structures.some(b=>Math.abs(x-b.center[0])<b.size_m[0]/2+.5&&Math.abs(y-b.center[1])<b.size_m[1]/2+.5)||out.some((a,j)=>(blocking?a.blocking:j>=layerStart)&&Math.hypot(x-a.position[0],y-a.position[1])<pop.spacing_m-1e-8))continue;
+   assert(out.length<1024,"Study population exceeds instance budget");const range=pop.scale_range??[2,2],u=latticeHash(Math.round(x*100),Math.round(y*100),i,p.seed^0x53a9b271)/4294967296;
+   out.push({id:"study:"+i+":"+ix+","+iy,definition:pop.asset??"diagnostic-marker/1",position:[x,y,elevation(p,x,y)],scale:range[0]+(range[1]-range[0])*u,blocking});
+  }
  }
  return out;
 }
+export function sceneBindings(p:ScenePlan){return [...(p.materials??[]),...p.populations.flatMap(p=>p.asset?[p.asset]:[]),...(p.props??[]).map(p=>p.asset)];}
 export function studyDomain(p:ScenePlan){return new WorldDomain(p.spacing_m,[48,32,16]);}
 export type StudyMesh={origin:Vec3;data:MeshData};
 export function buildTerrain(p:ScenePlan,backend:"heightfield"|"volume"): {meshes:StudyMesh[];triangles:number;bytes:number;elapsed_ms:number;reads:number}{
