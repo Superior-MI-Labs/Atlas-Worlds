@@ -1,6 +1,6 @@
 import {assert} from "../terrain/field.ts";
 import {collections,type Collection,type EditCommand} from "./scene-edits.ts";
-import type {ScenePlan} from "./scene-plan.ts";
+import {sceneStructures,regionContains,type ScenePlan,type XY} from "./scene-plan.ts";
 export type SceneRecord=Record<string,unknown>;
 export type SceneRecordRef={collection:Collection;index:number};
 export const groupNames:Record<Collection,string>={hills:"Terrain hills",paths:"Paths",regions:"Regions",populations:"Populations",props:"Placed props",structures:"Structures",room_templates:"Room templates",rooms:"Rooms",room_connections:"Room connections",links:"Surface links"};
@@ -19,3 +19,27 @@ export function hierarchy(p:ScenePlan,query=""){
 }
 export function replaceRecord(ref:SceneRecordRef,value:SceneRecord):EditCommand{return {op:"replace",collection:ref.collection,index:ref.index,value};}
 export function removeRecord(ref:SceneRecordRef):EditCommand{return {op:"remove",collection:ref.collection,index:ref.index};}
+
+export function placementRecord(p:ScenePlan,id:string):SceneRecordRef|undefined{
+ if(id.startsWith("prop:")){const index=(p.props??[]).findIndex(prop=>prop.id===id.slice(5));return index<0?undefined:{collection:"props",index};}
+ if(id.startsWith("study:")){const token=id.split(":")[1],index=p.populations.findIndex((pop,i)=>String(pop.id??i)===token);return index<0?undefined:{collection:"populations",index};}
+ return undefined;
+}
+export function structureRecord(p:ScenePlan,index:number):SceneRecordRef|undefined{
+ if(!Number.isSafeInteger(index)||index<0)return undefined;
+ const part=sceneStructures(p)[index];if(!part)return undefined;
+ if(index<p.structures.length)return {collection:"structures",index};
+ if("room" in part){const room=(p.rooms??[]).findIndex(r=>r.id===part.room);if(room>=0)return {collection:"rooms",index:room};}
+ return undefined;
+}
+export function regionRecord(p:ScenePlan,point:XY):SceneRecordRef|undefined{
+ const match=(p.regions??[]).map((region,index)=>({region,index,area:(region.max[0]-region.min[0])*(region.max[1]-region.min[1])})).filter(x=>regionContains(x.region,...point)).sort((a,b)=>a.area-b.area||a.index-b.index)[0];
+ return match?{collection:"regions",index:match.index}:undefined;
+}
+export function placePropCommand(p:ScenePlan,ref:SceneRecordRef,point:XY,duplicate:boolean):EditCommand{
+ assert(ref.collection==="props","Select an explicitly placed prop");const source=p.props?.[ref.index];assert(source,"Prop no longer exists");
+ if(!duplicate)return replaceRecord(ref,{...source,point:[...point]});
+ assert(Math.hypot(source.point[0]-point[0],source.point[1]-point[1])>=.5,"Choose a different destination");
+ let n=1;while(p.props!.some(prop=>prop.id==="prop-copy-"+n))n++;
+ return {op:"append",collection:"props",value:{...source,id:"prop-copy-"+n,point:[...point]}};
+}

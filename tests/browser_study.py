@@ -131,6 +131,16 @@ with sync_playwright() as p:
     assert canvas.get_attribute("data-scene-revision")=="0"
     page.locator("#redoScene").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
     assert json.loads(page.locator("#plan").input_value())["regions"][1]["name"]=="Glade"
+    page.locator("#hierarchyFilter").fill("Glade");page.locator("#worldHierarchy button",has_text="Glade").click()
+    page.locator('#recordFields input[data-field="min"][data-axis="0"]').fill("-8")
+    page.locator("#previewRecord").click();page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert json.loads(page.locator("#plan").input_value())["regions"][1]["min"][0]==-8
+    page.locator("#stageCancel").click()
+    # A simple flat scene with one region permits deterministic viewport picking.
+    pick_scene={"schema":"atlas-worlds-study/1","name":"Selection fixture","seed":1,"spacing_m":1,"hills":[],"paths":[],"populations":[],"structures":[],"regions":[{"id":"center","name":"Central region","min":[-8,-8],"max":[8,8],"tags":[]}]}
+    page.locator("#plan").fill(json.dumps(pick_scene));page.locator("#applyPlan").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Selection fixture')")
+    page.locator("#homeStudy").click();page.locator("#sceneTool").select_option("select");box=canvas.bounding_box();page.mouse.click(box["x"]+box["width"]*.5,box["y"]+box["height"]*.5)
+    assert "Central region" in page.locator("#recordTitle").text_content()
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()
