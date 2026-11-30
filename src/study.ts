@@ -6,16 +6,18 @@ import type {Vec3} from "./terrain/field.ts";
 import {buildSurfaceField,type SurfaceField} from "./composition/surface-field.ts";
 import type {CameraProjection} from "./rendering/projection.ts";
 import {groundInstances,buildContactField,renderedHeight} from "./composition/ground-contact.ts";
-import {SceneSession,type EditBatch} from "./composition/scene-edits.ts";
+import {SceneSession,MAX_PROJECT_BYTES,type EditBatch} from "./composition/scene-edits.ts";
 import {aiHandoff,qualifiedShortlist,evaluatePlannerReply,parsePlannerReply,MAX_PLANNER_REPLY_BYTES,type PlannerRequest,type QualifiedAsset} from "./composition/ai-handoff.ts";
 import {bindingKey,type SpriteBinding} from "./composition/content-binding.ts";
 import {localPage,listLocalModels,generateLocalBatch} from "./ai/ollama.ts";
+import {hierarchy,recordAt,replaceRecord,removeRecord,groupNames,type SceneRecordRef,type SceneRecord} from "./composition/scene-hierarchy.ts";
 import {referenceWoodland} from "./composition/reference-woodland.ts";
 import "./style.css";import "./study.css";
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const canvas=el<HTMLCanvasElement>("studyView"),view=new Viewport(canvas),provider=new AtlasProvider(),plan=el<HTMLTextAreaElement>("plan"),status=el("studyStatus"),backend=el<HTMLSelectElement>("backend"),resolution=el<HTMLSelectElement>("resolution");
 let active:ScenePlan,results:Record<"heightfield"|"volume",ReturnType<typeof buildTerrain>>,wire=false,busy=false;
 let session:SceneSession|undefined,committed:Prepared|undefined;
+let selectedRecord:{ref:SceneRecordRef;session_id:string;revision:number}|undefined,inspectorRead:(()=>SceneRecord)|undefined,lastHierarchy="";
 type Prepared={scene:ScenePlan;results:typeof results;detail:SurfaceField;contact:SurfaceField};
 const commands=el<HTMLTextAreaElement>("editCommands"),editStatus=el("editStatus");
 const tool=el<HTMLSelectElement>("sceneTool"),showRegions=el<HTMLInputElement>("showRegions");let firstCorner:XY|null=null,shortlist:QualifiedAsset[]=[],discoveryGeneration=0;
@@ -45,21 +47,29 @@ function display(prepared:Prepared){
 }
 let preview:Prepared|undefined,externalRequest:PlannerRequest|undefined;
 function handoffStatus(){const fresh=!!(externalRequest&&session&&externalRequest.context.session_id===session.id&&externalRequest.context.revision===session.revision);el("requestStatus").textContent=externalRequest?(fresh?"Request ready · revision "+externalRequest.context.revision+" · "+externalRequest.qualified_assets.length+" qualified shortlist assets":"Request is stale · export a new request"):"No exported AI request";return fresh;}
+function drawHierarchy(force=false){if(!session)return;const state=session.pending??session.current,token=session.id+":"+session.revision+":"+String(!!session.pending);if(!force&&lastHierarchy===token)return;lastHierarchy=token;
+ if(selectedRecord&&(selectedRecord.session_id!==session.id||selectedRecord.revision!==session.revision||session.pending)){selectedRecord=undefined;inspectorRead=undefined;el("recordFields").replaceChildren();el("recordTitle").textContent="Select a world record";}
+ const target=el("worldHierarchy");target.replaceChildren();el("hierarchyTitle").textContent=state.name;
+ for(const group of hierarchy(state,el<HTMLInputElement>("hierarchyFilter").value)){if(!group.count)continue;const section=document.createElement("details");section.open=true;const title=document.createElement("summary");title.textContent=group.label+" · "+group.count;section.append(title);for(const item of group.items){const button=document.createElement("button");button.className="hierarchy-record";button.type="button";button.textContent=item.name;button.dataset.collection=item.ref.collection;button.dataset.index=String(item.ref.index);button.setAttribute("aria-pressed",String(selectedRecord?.ref.collection===item.ref.collection&&selectedRecord?.ref.index===item.ref.index));button.disabled=busy||!!session.pending;button.onclick=()=>selectRecord(item.ref);section.append(button);}target.append(section);}
+}
+function selectRecord(ref:SceneRecordRef){if(!session||session.pending||busy)return;const value=recordAt(session.current,ref);selectedRecord={ref,session_id:session.id,revision:session.revision};const fields=el("recordFields");fields.replaceChildren();el("recordTitle").textContent=groupNames[ref.collection]+" · "+(typeof value.name==="string"?value.name:typeof value.id==="string"?value.id:ref.index+1);const reads:(()=>[string,unknown])[]=[];
+ for(const [key,val] of Object.entries(value)){const label=document.createElement("label");label.textContent=key.replaceAll("_"," ");let input:HTMLInputElement|HTMLTextAreaElement;if(val!==null&&typeof val==="object"){input=document.createElement("textarea");input.value=JSON.stringify(val);input.rows=2;reads.push(()=>[key,JSON.parse(input.value)]);}else{input=document.createElement("input");if(typeof val==="number"){input.type="number";input.step="any";input.value=String(val);reads.push(()=>{if(input.value.trim()==="")throw Error("Enter "+key);return [key,Number(input.value)];});}else if(typeof val==="boolean"){input.type="checkbox";input.checked=val;const check=input;reads.push(()=>[key,check.checked]);}else if(val===null){input.value="null";input.readOnly=true;reads.push(()=>[key,null]);}else{input.value=String(val);reads.push(()=>[key,input.value]);}}input.dataset.field=key;input.setAttribute("aria-label",key);label.append(input);fields.append(label);}
+ inspectorRead=()=>Object.fromEntries(reads.map(read=>read()));drawHierarchy(true);syncEdits();el("inspectorPanel").scrollIntoView({block:"start"});}
 function syncEdits(){
- const pending=!!session?.pending;canvas.dataset.editPreview=String(pending);canvas.dataset.sceneRevision=String(session?.revision??0);
+ const pending=!!session?.pending;drawHierarchy();for(const button of el("worldHierarchy").querySelectorAll<HTMLButtonElement>("button"))button.disabled=busy||pending;const inspect=!!selectedRecord&&!!inspectorRead&&!busy&&!pending;for(const control of el("recordFields").querySelectorAll<HTMLInputElement|HTMLTextAreaElement>("input,textarea"))control.disabled=!inspect;for(const id of ["previewRecord","removeRecord"])el(id).toggleAttribute("disabled",!inspect);for(const id of ["saveProject","openProject"])el(id).toggleAttribute("disabled",busy||pending||!session);canvas.dataset.editPreview=String(pending);canvas.dataset.sceneRevision=String(session?.revision??0);
  el("editRevision").textContent="Committed revision "+(session?.revision??0)+(pending?" · PREVIEW (not saved)":"");
  for(const id of ["example","resolution","applyPlan","referenceWoodland","applyArt","exportPlan","previewEdits","exampleEdit","manualHill","exportContext","exportRequest","sceneTool","assetQuery","assetRole","assetSearch","qualifyAsset","clearShortlist","propAsset"])el(id).toggleAttribute("disabled",busy||pending||!session);
  plan.readOnly=busy||pending;commands.readOnly=busy||pending;
  const fresh=handoffStatus();for(const id of ["importAIReply","previewAIReply"])el(id).toggleAttribute("disabled",busy||pending||!fresh);
  el("connectModel").toggleAttribute("disabled",!localAllowed||busy||pending||!session);modelSelect.disabled=!localAllowed||busy||pending||!models.length;el("generateModel").toggleAttribute("disabled",!localAllowed||busy||pending||!models.length||!session);el("cancelModel").toggleAttribute("disabled",!modelRequest);
- el("commitEdits").toggleAttribute("disabled",busy||!pending);el("cancelEdits").toggleAttribute("disabled",busy||!pending);
+ for(const id of ["commitEdits","cancelEdits","stageApply","stageCancel"])el(id).toggleAttribute("disabled",busy||!pending);
  el("undoScene").toggleAttribute("disabled",busy||pending||!session?.canUndo);el("redoScene").toggleAttribute("disabled",busy||pending||!session?.canRedo);
  el("exportGrid").toggleAttribute("disabled",busy||pending||!projection);
 }
-function ready(){status.textContent="Ready · "+active.name+" · "+planPlacements(active).length+" instances · "+sceneStructures(active).length+" structural blocks";}
+function ready(){el("recordStatus").textContent="";status.textContent="Ready · "+active.name+" · "+planPlacements(active).length+" instances · "+sceneStructures(active).length+" structural blocks";}
 async function locked(work:()=>Promise<void>,message="Validating scene…"){
  if(busy)return;busy=true;syncEdits();status.textContent=message;
- try{await work();}catch(e){const reason=e instanceof Error?e.message:String(e);if(committed&&!session?.pending&&active!==committed.scene)display(committed);status.textContent="Rejected: "+reason;editStatus.textContent=reason;}
+ try{await work();}catch(e){const reason=e instanceof Error?e.message:String(e);if(committed&&!session?.pending&&active!==committed.scene)display(committed);status.textContent="Rejected: "+reason;editStatus.textContent=reason;el("recordStatus").textContent=reason;el("projectStatus").textContent=reason;}
  finally{busy=false;syncEdits();}
 }
 async function apply(raw:unknown,resolve?:()=>Promise<ScenePlan>){
@@ -74,6 +84,7 @@ el("exampleEdit").onclick=()=>{if(session)commands.value=JSON.stringify(batch([{
 el("manualHill").onclick=()=>{if(session)void propose(batch([{op:"append",collection:"hills",value:{center:[0,0],radius_m:8,height_m:1}}]));};
 el("commitEdits").onclick=()=>{if(busy||!session?.pending||!preview)return;session.commit();committed=preview;preview=undefined;ready();editStatus.textContent="Batch committed.";syncEdits();};
 el("cancelEdits").onclick=()=>{if(busy||!session?.pending||!committed)return;session.cancel();preview=undefined;display(committed);ready();editStatus.textContent="Preview discarded.";syncEdits();};
+el("stageApply").onclick=()=>el("commitEdits").click();el("stageCancel").onclick=()=>el("cancelEdits").click();
 async function travel(redo:boolean){if(!session||session.pending)return;const target=session.historyTarget(redo);if(!target)return;await locked(async()=>{const next=await prepare(target);display(next);session!.travel(redo);committed=next;ready();editStatus.textContent=redo?"Scene redone.":"Scene undone.";});}
 el("undoScene").onclick=()=>void travel(false);el("redoScene").onclick=()=>void travel(true);
 el("exportContext").onclick=()=>{if(!session||session.pending||busy)return;const url=URL.createObjectURL(new Blob([JSON.stringify(session.context(),null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="atlas-worlds-edit-context.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
@@ -98,6 +109,12 @@ function viewportEdit(x:number,y:number){if(!session||busy||session.pending)retu
  else if(tool.value==="region"){if(!firstCorner){firstCorner=point;el("toolStatus").textContent="Select the opposite corner";return;}const a=firstCorner;firstCorner=null;const id=unusedId("region-",(scene.regions??[]).map(r=>r.id));command={op:"append",collection:"regions",value:{id,name:"Region "+id,min:[Math.min(a[0],point[0]),Math.min(a[1],point[1])],max:[Math.max(a[0],point[0]),Math.max(a[1],point[1])],tags:[]}};}
  else if(tool.value==="prop"){const selected=el<HTMLSelectElement>("propAsset").value,item=shortlist.find(item=>bindingKey(item.binding)===selected);if(!item||item.binding.kind!=="atlas-sprite"){el("toolStatus").textContent="Qualify and choose a sprite first";return;}const id=unusedId("prop-",(scene.props??[]).map(p=>p.id));command={op:"append",collection:"props",value:{id,point,asset:item.binding as SpriteBinding,scale:1,yaw_deg:0,blocking:true}};}
  else return;tool.value="route";el("toolStatus").textContent="Review the edit preview";void propose(batch([command]));}
+el("hierarchyFilter").oninput=()=>drawHierarchy(true);
+function recordEdit(remove:boolean){if(!session||!selectedRecord||!inspectorRead||busy||session.pending)return;if(selectedRecord.session_id!==session.id||selectedRecord.revision!==session.revision){editStatus.textContent="Selection is stale";return;}try{const command=remove?removeRecord(selectedRecord.ref):replaceRecord(selectedRecord.ref,inspectorRead());void propose(batch([command]));}catch(e){editStatus.textContent=String(e);el("recordStatus").textContent=String(e);}}
+el("previewRecord").onclick=()=>recordEdit(false);el("removeRecord").onclick=()=>recordEdit(true);
+el("saveProject").onclick=()=>{if(!session||session.pending||busy)return;try{const text=session.serializeProject(),url=URL.createObjectURL(new Blob([text],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="atlas-worlds-project.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);el("projectStatus").textContent="Project exported with editing history.";}catch(e){el("projectStatus").textContent=String(e);}};
+el("openProject").onclick=()=>el<HTMLInputElement>("projectFile").click();
+el<HTMLInputElement>("projectFile").onchange=e=>{const input=e.target as HTMLInputElement,file=input.files?.[0];input.value="";if(!file||busy||session?.pending)return;void locked(async()=>{if(file.size>MAX_PROJECT_BYTES)throw Error("Project exceeds 2 MiB");const nextSession=SceneSession.fromProject(await file.text()),next=await prepare(nextSession.current);display(next);session=nextSession;committed=next;preview=undefined;externalRequest=undefined;firstCorner=null;ready();el("projectStatus").textContent="Project opened · fresh session · history restored";},"Opening project…");};
 el("referenceWoodland").onclick=()=>void apply(null,()=>referenceWoodland(provider));
 el<HTMLSelectElement>("example").onchange=e=>void apply(examples[(e.target as HTMLSelectElement).value]);backend.onchange=()=>{if(results&&!busy)present();};resolution.onchange=()=>{if(session&&!session.pending&&!busy){const next=Number(resolution.value);void apply(session.propose(batch([{op:"set",field:"spacing_m",value:next}])));}};
 el("applyPlan").onclick=()=>{try{void apply(JSON.parse(plan.value));}catch{status.textContent="Invalid JSON";}};
