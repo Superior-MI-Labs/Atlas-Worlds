@@ -4,13 +4,29 @@ with sync_playwright() as p:
     browser=p.chromium.launch(args=["--no-sandbox","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"])
     page=browser.new_page(viewport={"width":1280,"height":850})
     errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+    page.on("console",lambda msg:errors.append(msg.text) if msg.type=="error" and ("shader" in msg.text.lower() or "webgl" in msg.text.lower()) else None)
     page.goto("http://127.0.0.1:4173/study.html")
     page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
     assert page.locator("#studyView").get_attribute("data-terrain-triangles")=="3072"
     original=json.loads(page.locator("#plan").input_value())
+    canvas=page.locator("#studyView")
+    assert canvas.get_attribute("data-surface-detail")=="384x256"
+    page.locator("#surfaceDetail").select_option("vertex")
+    assert canvas.get_attribute("data-surface-detail")=="vertex" and canvas.get_attribute("data-terrain-triangles")=="3072"
+    page.locator("#surfaceDetail").select_option("raster")
+    page.locator("#cameraMode").select_option("dimetric")
+    assert abs(float(canvas.get_attribute("data-pitch"))-30)<1e-6
+    before=float(canvas.get_attribute("data-yaw"));page.locator("#studyRight").click()
+    assert abs(float(canvas.get_attribute("data-yaw"))-before-90)<1e-6
+    page.locator("#cameraMode").select_option("isometric")
+    assert abs(float(canvas.get_attribute("data-pitch"))-35.26438968)<1e-5
     page.locator("#backend").select_option("volume")
     assert page.locator("#studyView").get_attribute("data-backend")=="volume"
     assert json.loads(page.locator("#plan").input_value())==original
+    assert abs(float(canvas.get_attribute("data-pitch"))-35.26438968)<1e-5
+    assert abs(float(canvas.get_attribute("data-yaw"))-before-90)<1e-6
+    page.locator("#cameraMode").select_option("editor")
+    assert abs(float(canvas.get_attribute("data-yaw"))-before)<1e-6
     page.locator("#example").select_option("dungeon")
     page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Raised halls')")
     assert len(json.loads(page.locator("#plan").input_value())["structures"])==7
