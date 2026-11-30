@@ -1,10 +1,10 @@
 import {ScalarField,affectedChunks,assert,validateBrush,validateCenter,DEFAULT_BRUSH,key,interpolateSample,type Vec3,type Sampler,type BrushMode,type BrushSettings,type Patch} from "../terrain/field.ts";
-import {MaterialWeights,equalWeights,validatePaint,type Paint,type MaterialPatch,type MaterialRow} from "./material-weights.ts";
+import {MaterialWeights,equalWeights,blendWeights,validatePaint,type Paint,type MaterialPatch,type MaterialRow} from "./material-weights.ts";
 import {DIAGNOSTIC_PALETTE,extendPalette,validatePalette,bindingKey,type MaterialBinding} from "./content-binding.ts";
 import {parseDynamicRecipe,recipeRadius,type DynamicRecipe} from "./dynamic-brush.ts";
 import type {BrushPreset} from "./brush-preset.ts";
 import {Protection,type ProtectionRow} from "./protection.ts";
-import {parseRegion,latticePoint,regionCount,localPoints,placementAnchor,rotatePoint,rotatedCounts,within,type Region,type RegionSample} from "./region.ts";
+import {parseRegion,latticePoint,regionCount,localPoints,placementAnchor,rotatePoint,rotatedCounts,within,featherCells,regionInfluence,regionCorePlacement,type Region,type RegionSample} from "./region.ts";
 import {legacyToZUp} from "../terrain/domain.ts";
 import type {FieldSave} from "../terrain/field.ts";
 import {Placements,validateScatter,nearestSurface,legacyAnchorMatches,normalizeYaw,validTransform,type Scatter,type Placement,type PlacementPatch} from "./placements.ts";
@@ -173,29 +173,51 @@ export class TerrainWorld{
   const placements=this.placements(false).filter(p=>within(anchor(p),lo,hi)&&within(p.position.map(v=>v/this.spacing) as unknown as Vec3,lo,hi)).map(p=>({id:"marker:"+key(anchor(p).map((v,i)=>v-lo[i]) as unknown as Vec3),...(p.yaw_deg!==undefined?{yaw_deg:p.yaw_deg}:{}),...(p.scale!==undefined?{scale:p.scale}:{}),definition:p.definition,position:p.position.map((v,i)=>v-lo[i]*this.spacing) as unknown as Vec3}));
   return parseRegion({schema:"atlas-worlds-region/1",axes:"xyz-z-up",spacing:this.spacing,counts,bindings:this.#palette,samples,placements});
  }
- insertRegion(raw:unknown,origin_m:Vec3,turns=0):Vec3[]{
+ insertRegion(raw:unknown,origin_m:Vec3,turns=0,feather_m=0):Vec3[]{
   assert(!this.active,"Finish the active stroke first");
   const r=parseRegion(raw);assert(r.spacing===this.spacing,"Region spacing must match workspace; resampling is not supported");
   assert(Number.isInteger(turns)&&turns>=0&&turns<=3,"Invalid quarter turn");
   const origin=latticePoint(origin_m,this.domain),counts=rotatedCounts(r.counts,turns),hi=counts.map((v,i)=>v-1+origin[i]) as unknown as Vec3;
   assert(this.domain.inside(hi,true),"Region exceeds locked workspace bounds");
+  const feather=featherCells(feather_m,this.spacing,r.counts);
   const change:Change={geometry:new Map(),materials:new Map(),placements:new Map(),protection:new Map()};
   let palette=this.#palette;const slots:number[]=[];
-  for(const b of r.bindings){const result=extendPalette(palette,[b,b]);palette=result.palette;slots.push(result.slots[0]);}
+  // Exact insertion retains legacy palette behavior. Feathered insertion only
+  // resolves contributors that actually affect a destination sample.
+  const used=new Set<number>([0,1]);if(feather){let i=0;for(const p of localPoints(r.counts)){const weights=r.samples[i++][2];if(regionInfluence(p,r.counts,feather)>0)weights.forEach((v,j)=>{if(v)used.add(j);});}}
+  r.bindings.forEach((b,j)=>{if(feather&&!used.has(j)){slots.push(-1);return;}const result=extendPalette(palette,[b,b]);palette=result.palette;slots.push(result.slots[0]);});
   const dest=(p:Vec3)=>rotatePoint(p,r.counts,turns).map((v,i)=>v+origin[i]) as unknown as Vec3;
   let index=0;
   for(const p of localPoints(r.counts)){
-   const q=dest(p),k=key(q),[after,mask,weights]=r.samples[index++],before=this.sample(q,false),oldMask=this.#protection.raw(q),oldWeights=this.materialSample(q,false);
+   const q=dest(p),k=key(q),[source,sourceMask,weights]=r.samples[index++],before=this.sample(q,false),oldMask=this.#protection.raw(q),oldWeights=this.materialSample(q,false),influence=regionInfluence(p,r.counts,feather);
+   if(influence===0)continue;
    assert(oldMask===0,"Destination contains protected samples");
+   const after=influence===1?source:before+(source-before)*influence,mask=Math.round(sourceMask*influence);
    if(before!==after)change.geometry.set(k,{point:q,before,after});
    if(mask!==oldMask)change.protection.set(k,{point:q,before:oldMask,after:mask});
-   const mapped=Array<number>(palette.length).fill(0);weights.forEach((v,i)=>mapped[slots[i]]=v);
-   if(!equalWeights(oldWeights,mapped))change.materials.set(k,{point:q,before:oldWeights,after:mapped});
+   const mapped=Array<number>(palette.length).fill(0);weights.forEach((v,i)=>{if(slots[i]>=0)mapped[slots[i]]=v;});
+   const next=influence===1?mapped:blendWeights(oldWeights,mapped,influence);
+   if(!equalWeights(oldWeights,next))change.materials.set(k,{point:q,before:oldWeights,after:next});
   }
   const current=new Map(this.placements(false).map(p=>[p.id,p]));
-  for(const p of current.values())if(within(p.position.map(v=>v/this.spacing) as unknown as Vec3,origin,hi))change.placements.set(p.id,{before:p,after:null});
+  const core=(p:Vec3)=>regionCorePlacement(p,origin,hi,this.spacing,feather);
+  const committed=this.#committedSampler(),preview:Sampler={domain:this.domain,spacing:this.spacing,sample:q=>this.#field.sample(q,change.geometry),protectionSample:q=>this.#protection.sample(q)};
+  if(feather){
+   // Keep boundary instances, but move attached ones with the blended ground.
+   this.#placements.follow(change.placements,committed,preview,Array.from(change.geometry.values(),e=>e.point));
+   const changedColumns=new Set(Array.from(change.geometry.values(),e=>e.point[0]+","+e.point[1]));
+   for(const p of current.values()){
+    if(core(p.position)||!changedColumns.has(Math.round(p.position[0]/this.spacing)+","+Math.round(p.position[1]/this.spacing)))continue;
+    const was=nearestSurface(committed,p.position),next=change.placements.get(p.id)?.after??p,now=nearestSurface(preview,next.position);
+    if(was&&Math.abs(was[2]-p.position[2])<1e-7)assert(now&&Math.abs(now[2]-next.position[2])<1e-7,"Feather would detach a retained instance; adjust the region or transition width");
+   }
+  }
+  for(const p of current.values())if(core(p.position))change.placements.set(p.id,{before:p,after:null});
+  const retained=new Map(current);for(const [id,e] of change.placements)e.after?retained.set(id,e.after):retained.delete(id);
   for(const p of r.placements){const anchor=dest(placementAnchor(p)),id="marker:"+key(anchor),position=dest(p.position.map(v=>v/this.spacing) as unknown as Vec3).map(v=>v*this.spacing) as unknown as Vec3,before=current.get(id)??null;
-   assert(!before||change.placements.has(id),"Region placement overlaps an instance outside the selection");change.placements.set(id,{before,after:{...p,id,position,...(p.yaw_deg!==undefined||turns?{yaw_deg:normalizeYaw((p.yaw_deg??0)+turns*90)}:{})}});}
+   if(!core(position))continue;
+   assert(!retained.has(id)&&(!feather||![...retained.values()].some(p=>Math.hypot(...p.position.map((v,i)=>v-position[i]))<.01)),"Region placement overlaps a retained instance");
+   const after={...p,id,position,...(p.yaw_deg!==undefined||turns?{yaw_deg:normalizeYaw((p.yaw_deg??0)+turns*90)}:{})};change.placements.set(id,{before,after});retained.set(id,after);}
   if(palette.length!==this.#palette.length)change.palette={before:this.#palette,after:palette};
   if(change.geometry.size||change.materials.size||change.placements.size||change.protection.size){this.#record(change);return affectedChunks([...change.geometry.values(),...change.materials.values(),...change.protection.values()].map(e=>e.point),this.domain);}
   return [];
