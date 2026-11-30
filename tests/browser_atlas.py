@@ -191,6 +191,16 @@ with sync_playwright() as p:
     assert request["qualified_assets"][0]["binding"]["ref"]["archive_sha256"]==digest
     assert request["context"]["scene"]==reference
     assert request["example_response"]["session_id"]==request["context"]["session_id"]
+    # The exported shortlist is a snapshot: clearing the UI cannot alter its authorization.
+    study.locator("#clearShortlist").click()
+    reply=request["example_response"];reply["commands"]=[{"op":"append","collection":"props","value":{"id":"fixture-prop","point":[0,0],"asset":request["qualified_assets"][0]["binding"],"scale":1,"yaw_deg":0,"blocking":True}}]
+    study.locator("#aiReplyFile").set_input_files({"name":"reply.json","mimeType":"application/json","buffer":json.dumps(reply).encode()})
+    study.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert cv.get_attribute("data-scene-revision")==str(request["context"]["revision"])
+    assert len(json.loads(study.locator("#plan").input_value())["props"])==2
+    study.locator("#commitEdits").click()
+    assert study.locator("#previewAIReply").is_disabled()
+    assert "stale" in study.locator("#requestStatus").text_content()
     assert not study_errors,study_errors
     bad,bad_errors=setup(browser,True)
     bad.locator("#catalogToggle").click()

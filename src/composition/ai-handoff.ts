@@ -1,7 +1,7 @@
 import {assert} from "../terrain/field.ts";
 import {bindingKey,validateSurface,validateSprite,type SurfaceBinding,type SpriteBinding} from "./content-binding.ts";
 import {sceneBindings,type ScenePlan} from "./scene-plan.ts";
-import type {SceneSession} from "./scene-edits.ts";
+import type {SceneSession,EditBatch} from "./scene-edits.ts";
 export type QualifiedAsset={name:string;binding:SurfaceBinding|SpriteBinding};
 export function qualifiedShortlist(items:readonly QualifiedAsset[],item:QualifiedAsset):QualifiedAsset[]{
  assert(typeof item.name==="string"&&item.name.length>0,"Invalid asset name");if(item.binding.kind==="atlas-surface")validateSurface(item.binding);else validateSprite(item.binding);
@@ -29,4 +29,21 @@ export function aiHandoff(session:SceneSession,instruction:string,assets:readonl
 export function validatePlannerAssets(current:ScenePlan,candidate:ScenePlan,assets:readonly QualifiedAsset[]){
  const allowed=new Set([...sceneBindings(current),...assets.map(a=>a.binding)].map(bindingKey));
  for(const b of sceneBindings(candidate))assert(typeof b==="string"||allowed.has(bindingKey(b)),"AI proposed an asset outside the qualified context");
+}
+
+export type PlannerRequest=ReturnType<typeof aiHandoff>;
+export const MAX_PLANNER_REPLY_BYTES=256*1024;
+export function parsePlannerReply(text:string,packet:PlannerRequest):EditBatch{
+ assert(new TextEncoder().encode(text).byteLength<=MAX_PLANNER_REPLY_BYTES,"AI reply exceeds 256 KiB");
+ const batch=JSON.parse(text) as EditBatch;
+ assert(batch&&batch.schema==="atlas-worlds-study-edits/1"&&batch.session_id===packet.context.session_id&&batch.base_revision===packet.context.revision,"Model returned a stale or unbound edit batch");
+ return batch;
+}
+// Both external handoff and connected providers use the original request snapshot,
+// not the live shortlist or a newly reconstructed request.
+export function evaluatePlannerReply(session:SceneSession,packet:PlannerRequest,raw:unknown):ScenePlan{
+ assert(session.id===packet.context.session_id&&session.revision===packet.context.revision,"AI request is stale; export a new request");
+ const b=raw as EditBatch;
+ assert(b&&b.session_id===packet.context.session_id&&b.base_revision===packet.context.revision,"Model returned a stale or unbound edit batch");
+ const candidate=session.propose(raw);validatePlannerAssets(packet.context.scene,candidate,packet.qualified_assets);return candidate;
 }
