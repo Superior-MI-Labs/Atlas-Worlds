@@ -66,6 +66,24 @@ with sync_playwright() as p:
     page.locator("#plan").fill(json.dumps(joined));page.locator("#applyPlan").click()
     page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('thresholds must coincide')")
     assert "1 connected passages" in page.locator("#assemblyStats").text_content()
+    page.locator("#exampleEdit").click()
+    initial_revision=int(canvas.get_attribute("data-scene-revision"))
+    page.locator("#previewEdits").click()
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert page.locator("#exportPlan").is_disabled()
+    assert int(canvas.get_attribute("data-scene-revision"))==initial_revision
+    page.locator("#cancelEdits").click()
+    assert canvas.get_attribute("data-edit-preview")=="false"
+    assert json.loads(page.locator("#plan").input_value())["name"]=="Connected roadside inn"
+    page.locator("#previewEdits").click()
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    page.locator("#commitEdits").click()
+    assert int(canvas.get_attribute("data-scene-revision"))==initial_revision+1
+    assert json.loads(page.locator("#plan").input_value())["name"].startswith("Revised ")
+    page.locator("#undoScene").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready · Connected roadside inn')")
+    page.locator("#redoScene").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready · Revised')")
+    page.locator("#previewEdits").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Stale edit batch')")
+    assert canvas.get_attribute("data-edit-preview")=="false"
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()
