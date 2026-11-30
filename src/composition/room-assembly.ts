@@ -28,12 +28,12 @@ export function compileRooms(templates:readonly RoomTemplate[]=[],instances:read
  for(const a of instances){
   assert(record(a,["id","template","center","turns","ground_entrances"])&&id(a.id)&&!used.has(a.id)&&typeof a.template==="string"&&defs.has(a.template)&&vec(a.center,-23,23)&&[0,1,2,3].includes(a.turns)&&Array.isArray(a.ground_entrances),"Invalid room instance");used.add(a.id);
   const t=defs.get(a.template)!,[w,h]=t.size_m,wall=t.wall_thickness_m,H=t.wall_height_m,floor=.25;
-  assert(new Set(a.ground_entrances).size===a.ground_entrances.length&&a.ground_entrances.every(e=>t.doors.some(d=>d.id===e)),"Unknown or repeated ground entrance");
+  assert(new Set(a.ground_entrances).size===a.ground_entrances.length&&a.ground_entrances.every((e:unknown)=>t.doors.some(d=>d.id===e)),"Unknown or repeated ground entrance");
   const [ww,hh]=a.turns%2?[h,w]:[w,h],bounds=[a.center[0]-ww/2,a.center[0]+ww/2,a.center[1]-hh/2,a.center[1]+hh/2];
   assert(bounds[0]>=-23&&bounds[1]<=23&&bounds[2]>=-15&&bounds[3]<=15,"Room outside study bounds");
   assert(!footprints.some(b=>bounds[0]<b[1]&&bounds[1]>b[0]&&bounds[2]<b[3]&&bounds[3]>b[2]),"Room footprints overlap");footprints.push(bounds);
   const world=(p:XY):XY=>{const [x,y]=rotate(p,a.turns);return [a.center[0]+x,a.center[1]+y];};
-  const base=height(...a.center);
+  const base=height(a.center[0],a.center[1]);
   // This prototype is a level-floor kit, not a retaining-wall or foundation solver.
   for(let ix=0;ix<=8;ix++)for(let iy=0;iy<=8;iy++)assert(Math.abs(height(...world([-w/2+w*ix/8,-h/2+h*iy/8]))-base)<=.2,"Room requires a level site");
   const prefix="room-"+a.id+"-",floorId=prefix+"floor";
