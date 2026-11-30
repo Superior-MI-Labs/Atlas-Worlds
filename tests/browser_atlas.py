@@ -16,6 +16,8 @@ manifest={"schema":"smi-visual-pack/1","pack_id":"fixture","version":"1.0.0","li
 assets.append({"id":"fixture.chest","name":"Fixture chest","kind":"region","texture":"s","rect_px":[0,0,8,8],"spatial":{"height_ft":3.28084,"views":{"elevation_deg":35.264,"assets":["fixture.chest","fixture.chest.1","fixture.chest.2","fixture.chest.3"]}},"pivot":[.5,1]})
 for i in range(1,4):
     assets.append({"id":"fixture.chest."+str(i),"name":"Chest direction "+str(i),"kind":"region","texture":"s" if i%2 else "t","rect_px":[0,0,8,8],"pivot":[.5,1]})
+for ident,name,index in [["smi.material.gflow.fc1381de","Reference meadow",0],["smi.material.gflow.ede18f97","Reference trail",0],["smi.world.fantasy.recovered.trees-20261125.painted-broadleaf-tree","Reference broadleaf",1],["smi.world.fantasy.recovered.trees-20261125.golden-tree","Reference golden",1],["smi.world.fantasy.recovered.grass-20261125.green-grass-01","Reference grass one",1],["smi.world.fantasy.recovered.grass-20261125.green-grass-02","Reference grass two",1],["smi.world.fantasy.recovered.chests-20261125.weathered-wood-chest","Reference chest",1]]:
+    assets.append(dict(assets[index],id=ident,name=name))
 buffer=io.BytesIO()
 with zipfile.ZipFile(buffer,"w",compression=zipfile.ZIP_DEFLATED) as archive:
     archive.writestr("manifest.json",json.dumps(manifest))
@@ -157,6 +159,21 @@ with sync_playwright() as p:
     assert directional.locator("#view").get_attribute("data-sprite-views")!=before
     assert download(directional,"#save")==world
     assert not directional_errors,directional_errors
+    study,study_errors=setup(browser)
+    study.goto("http://127.0.0.1:4173/study.html")
+    study.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
+    study.locator("#referenceWoodland").click()
+    study.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready · Atlas woodland trail')")
+    reference=json.loads(study.locator("#plan").input_value())
+    assert len(reference["populations"])==4 and len(reference["props"])==1
+    assert all(p["asset"]["ref"]["archive_sha256"]==digest for p in reference["populations"]+reference["props"])
+    assert int(study.locator("#studyView").get_attribute("data-decorative-count"))>0
+    assert int(study.locator("#studyView").get_attribute("data-sprites"))>0
+    study.locator("#backend").select_option("volume")
+    assert json.loads(study.locator("#plan").input_value())==reference
+    study.locator("#gameGrid").select_option("hex")
+    assert int(study.locator("#studyView").get_attribute("data-game-cells"))>0
+    assert not study_errors,study_errors
     bad,bad_errors=setup(browser,True)
     bad.locator("#catalogToggle").click()
     bad.locator("#catalogResults .catalog-item").filter(has_text="Fixture grass").get_by_role("button",name="Use as A",exact=True).click()
