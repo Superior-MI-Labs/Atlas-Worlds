@@ -1,8 +1,8 @@
 import {assert} from "../terrain/field.ts";
 import {bindingKey,validateSurface,validateSprite,type SurfaceBinding,type SpriteBinding} from "./content-binding.ts";
-import {sceneBindings,type ScenePlan,type XY} from "./scene-plan.ts";
+import {sceneBindings,roomLayout,type ScenePlan,type XY} from "./scene-plan.ts";
 import {recordAt,replaceRecord,type SceneRecordRef} from "./scene-hierarchy.ts";
-import type {RoomTemplate,RoomInstance} from "./room-assembly.ts";
+import {doorwayFrame,type RoomTemplate,type RoomInstance,type DoorRef,type Door,type DoorAnchor} from "./room-assembly.ts";
 import type {EditCommand} from "./scene-edits.ts";
 import type {QualifiedAsset} from "./ai-handoff.ts";
 export function availableArtwork(p:ScenePlan,shortlist:readonly QualifiedAsset[],name:(b:QualifiedAsset["binding"])=>string):QualifiedAsset[]{
@@ -42,4 +42,29 @@ export function populationCommand(p:ScenePlan,center:XY,settings:PopulationSetti
  if(settings.region)assert(p.regions?.some(r=>r.id===settings.region),"Choose an existing region");
  const value={id:"population-"+n,center,radius_m:settings.radius_m,spacing_m:settings.spacing_m,density:settings.density,blocking:settings.blocking,scale_range:[1,1],...(settings.region?{region:settings.region}:{}),...(settings.asset?{asset:settings.asset}:{})};
  return {op:"append",collection:"populations",value};
+}
+
+export function openDoorways(p:ScenePlan):DoorAnchor[]{
+ const layout=roomLayout(p),occupied=new Set(layout.joins.flatMap(j=>[j.from,j.to]));
+ return layout.anchors.filter(a=>!a.ground&&!occupied.has(a));
+}
+export function snapRoom(p:ScenePlan,key:string,sourceDoor:string,target:DoorRef,entrance:string):EditCommand[]{
+ const choice=roomChoices(p).find(c=>c.key===key);assert(choice,"Choose a room template");
+ const door=choice.template.doors.find(d=>d.id===sourceDoor);assert(door,"Choose a joining door on the new room");
+ const anchor=openDoorways(p).find(a=>a.room===target.room&&a.door===target.door);assert(anchor,"Choose an unassigned existing doorway");
+ assert(Math.abs(door.width_m-anchor.width_m)<=1e-6,"Doorway widths must match");
+ assert(entrance!==sourceDoor,"Joining door cannot also be a ground entrance");
+ const turns=[0,1,2,3].find(t=>{const n=doorwayFrame(choice.template,door,t).normal;return n[0]===-anchor.normal[0]&&n[1]===-anchor.normal[1];});
+ assert(turns!==undefined,"No opposing doorway orientation");
+ const frame=doorwayFrame(choice.template,door,turns),center:XY=[anchor.threshold[0]-frame.threshold[0],anchor.threshold[1]-frame.threshold[1]];
+ const edits=roomPlacement(p,key,center,turns,entrance),created=edits.at(-1);
+ assert(created?.op==="append"&&created.collection==="rooms","Missing room placement");
+ const instance=created.value as RoomInstance;
+ return [...edits,{op:"append",collection:"room_connections",value:{from:target,to:{room:instance.id,door:sourceDoor}}}];
+}
+export type RoomKitSettings={size_m:XY;wall_height_m:number;wall_thickness_m:number;roof:boolean;door_sides:Door["side"][];door_width_m:number;door_height_m:number};
+export function createRoomKit(p:ScenePlan,settings:RoomKitSettings):EditCommand{
+ let n=1;while((p.room_templates??[]).some(t=>t.id==="kit-"+n))n++;
+ const template:RoomTemplate={id:"kit-"+n,size_m:settings.size_m,wall_height_m:settings.wall_height_m,wall_thickness_m:settings.wall_thickness_m,roof:settings.roof,doors:settings.door_sides.map(side=>({id:side,side,offset_m:0,width_m:settings.door_width_m,height_m:settings.door_height_m}))};
+ return {op:"append",collection:"room_templates",value:template};
 }

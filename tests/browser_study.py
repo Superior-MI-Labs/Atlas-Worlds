@@ -158,6 +158,20 @@ with sync_playwright() as p:
     page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
     assert json.loads(page.locator("#plan").input_value())["populations"][0]["blocking"] is False
     page.locator("#stageCancel").click();assert not json.loads(page.locator("#plan").input_value())["populations"]
+    page.locator("#example").select_option("rooms");page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Modular roadside rooms')")
+    # Create a template with two doors, then place it on a blank level site.
+    page.locator("#example").select_option("blank");page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('New world')")
+    page.locator("summary",has_text="Create room template").click();page.locator("#previewKit").click()
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert json.loads(page.locator("#plan").input_value())["room_templates"][0]["id"]=="kit-1"
+    page.locator("#stageApply").click();page.locator("#roomTemplate").select_option("template:kit-1");page.locator("#roomEntrance").select_option("south");page.locator("#roomTurns").select_option("0");page.locator("#sceneTool").select_option("room")
+    page.locator("#homeStudy").click();box=canvas.bounding_box();page.mouse.click(box["x"]+box["width"]*.5,box["y"]+box["height"]*.5)
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'");page.locator("#stageApply").click()
+    page.locator("#roomEntrance").select_option("");page.locator("#joinSource").select_option("south");page.locator("#joinTarget").select_option(index=1);page.locator("#previewJoin").click()
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    joined=json.loads(page.locator("#plan").input_value());assert len(joined["rooms"])==2 and len(joined["room_connections"])==1 and len(joined["room_templates"])==1
+    page.locator("#stageApply").click();page.locator("#undoScene").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
+    assert len(json.loads(page.locator("#plan").input_value())["rooms"])==1
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()
