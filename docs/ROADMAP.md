@@ -9,8 +9,9 @@ Goal: AI-native world creation for isometric sprite-based games. Visual Atlas is
 These are prototypes, not proof of production visual or navigation quality.
 
 ## Phase 5 — creator workflow (current)
-- One hierarchy derived from canonical scene records, contextual inspector, visible preview controls, portable project save/open with bounded history.
-- Extend direct selection and transform, intentional composition tools, consistent asset/assembly browsing, import/export and error recovery. Avoid separate manual and AI state.
+- Qualified: derived hierarchy and inspector (#32), direct selection and prop transforms (#33), unified exact artwork shelf, blank worlds and room placement (#34). All use existing scene commands; portable project save/open retains bounded history.
+- Current candidate: native polyline path drafting and population placement, offline interoperable planner fixture and explicit AI request discard. Qualify before claiming release.
+- Remaining: doorway snapping using the existing room compiler, editable path/population constraints and template authoring without raw JSON, preview review and recovery, project usability, human review of real Atlas artwork. Avoid separate manual and AI state.
 - Gate: create, inspect, modify, cancel, undo, save, reopen and export a complete woodland/inn scene without rewriting the full manifest; browser tests plus human review.
 
 ## Phase 6 — visual and structural fidelity
@@ -31,4 +32,4 @@ These are prototypes, not proof of production visual or navigation quality.
 - Export physical scene, exact artwork references, game projection and supported gameplay metadata. Qualify against a real downstream game consumer. Keep existing editor accessible until migration/export gates pass.
 
 ## Parallel integration dependency
-Periodically review [Browser Extension #22](https://github.com/Superior-MI-Labs/Browser-Extension/issues/22) and [OpenAI Plugin #2](https://github.com/Superior-MI-Labs/OpenAI-Plugin/issues/2). Reuse qualified transport when authenticated document exchange is available; no unsafe workaround or speculative capability. Keep external AI request/reply usable meanwhile. Release gates: exact-head unit/build/browser qualification and main deployment. No schedule or performance target is promised before evidence.
+Follow the operator-approved direction in [platform ADR 001](https://github.com/Superior-MI-Labs/.github/blob/main/docs/architecture/ADR-001-platform-capabilities.md) and [central checkpoint #2](https://github.com/Superior-MI-Labs/.github/issues/2). Public, account/cloud and live/local resource paths are distinct; Worlds owns local sessions and proposals. No implicit upload, cloud fallback, general executor or duplicate registry. The assigned offline fixture is `tests/fixtures/worlds-planner-v1.json` and `tests/interop-contract.test.mjs`; actual archive qualification remains the shared Atlas resolver and browser fixture. No new scene schema or remote grant. Periodically review [Browser Extension #22](https://github.com/Superior-MI-Labs/Browser-Extension/issues/22) and [OpenAI Plugin #2](https://github.com/Superior-MI-Labs/OpenAI-Plugin/issues/2). Reuse qualified transport when authenticated document exchange is available; no unsafe workaround or speculative capability. Keep external AI request/reply usable meanwhile. Release gates: exact-head unit/build/browser qualification and main deployment. No schedule or performance target is promised before evidence.

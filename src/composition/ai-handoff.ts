@@ -10,7 +10,8 @@ export function qualifiedShortlist(items:readonly QualifiedAsset[],item:Qualifie
 export function aiHandoff(session:SceneSession,instruction:string,assets:readonly QualifiedAsset[]){
  assert(instruction.trim().length>0&&instruction.length<=4000,"Enter a world instruction (1–4000 characters)");
  assert(!session.pending,"Commit or cancel the preview before exporting");
- return {schema:"atlas-worlds-study-ai-request/1",instruction:instruction.trim(),context:session.context(),qualified_assets:structuredClone(assets),planner_instructions:[
+ assert(Array.isArray(assets)&&assets.length<=12,"Invalid qualified shortlist");let qualified:QualifiedAsset[]=[];for(const asset of assets)qualified=qualifiedShortlist(qualified,asset);
+ return {schema:"atlas-worlds-study-ai-request/1",instruction:instruction.trim(),context:session.context(),qualified_assets:qualified,planner_instructions:[
  "Return only a JSON edit batch, never executable code or URLs. The user will preview and approve it.",
  "Use schema atlas-worlds-study-edits/1, base_revision equal to context.revision and session_id equal to context.session_id. Up to 32 commands.",
  "Allowed commands: {op:'set',field,value}, {op:'append',collection,value}, {op:'replace',collection,index,value}, {op:'remove',collection,index}. Use the allowlists in context.capabilities. Indexes are zero-based after preceding commands. All changes validate together.",

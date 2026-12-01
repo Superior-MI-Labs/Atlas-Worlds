@@ -1,0 +1,76 @@
+{
+  "description": "Offline synthetic contract fixture only; archive digest and asset ID are test data, not a published Atlas reference. Instantiate request via aiHandoff and bind reply to its runtime session/revision.",
+  "scene": {
+    "schema": "atlas-worlds-study/1",
+    "name": "Interoperability fixture",
+    "seed": 18472,
+    "spacing_m": 1,
+    "hills": [],
+    "paths": [],
+    "populations": [],
+    "structures": []
+  },
+  "instruction": "Place one tree at [4,3] and add a 2 m path.",
+  "qualified_assets": [
+    {
+      "name": "Synthetic tree",
+      "binding": {
+        "kind": "atlas-sprite",
+        "ref": {
+          "kind": "asset",
+          "id": "fixture.woodland.tree",
+          "archive_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "height_m": 4
+      }
+    }
+  ],
+  "commands": [
+    {
+      "op": "append",
+      "collection": "props",
+      "value": {
+        "id": "tree-one",
+        "point": [
+          4,
+          3
+        ],
+        "asset": {
+          "kind": "atlas-sprite",
+          "ref": {
+            "kind": "asset",
+            "id": "fixture.woodland.tree",
+            "archive_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "height_m": 4
+        },
+        "scale": 1,
+        "yaw_deg": 0,
+        "blocking": true
+      }
+    },
+    {
+      "op": "append",
+      "collection": "paths",
+      "value": {
+        "points": [
+          [
+            -8,
+            -4
+          ],
+          [
+            8,
+            -4
+          ]
+        ],
+        "width_m": 2
+      }
+    }
+  ],
+  "expected": {
+    "props": 1,
+    "paths": 1,
+    "revision_after_commit": 1,
+    "revision_after_undo": 2
+  }
+}

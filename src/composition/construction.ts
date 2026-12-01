@@ -30,3 +30,16 @@ export function roomPlacement(p:ScenePlan,key:string,point:XY,turns:number,entra
  const instance:RoomInstance={id:"room-"+n,template:template.id,center:point,turns:turns as RoomInstance["turns"],ground_entrances:entrance?[entrance]:[]};
  commands.push({op:"append",collection:"rooms",value:instance});return commands;
 }
+
+export function pathCommand(points:readonly XY[],width_m:number):EditCommand{
+ assert(points.length>=2&&points.length<=32,"Draw 2–32 path points");assert(points.every((p,i)=>!i||Math.hypot(p[0]-points[i-1][0],p[1]-points[i-1][1])>=.5),"Path points must be at least 0.5 m apart");
+ return {op:"append",collection:"paths",value:{points:structuredClone(points),width_m}};
+}
+export type PopulationSettings={radius_m:number;spacing_m:number;density:number;blocking:boolean;region?:string;asset?:SpriteBinding};
+export function populationCommand(p:ScenePlan,center:XY,settings:PopulationSettings):EditCommand{
+ let n=1;while(p.populations.some(pop=>pop.id==="population-"+n))n++;
+ if(settings.asset)validateSprite(settings.asset);
+ if(settings.region)assert(p.regions?.some(r=>r.id===settings.region),"Choose an existing region");
+ const value={id:"population-"+n,center,radius_m:settings.radius_m,spacing_m:settings.spacing_m,density:settings.density,blocking:settings.blocking,scale_range:[1,1],...(settings.region?{region:settings.region}:{}),...(settings.asset?{asset:settings.asset}:{})};
+ return {op:"append",collection:"populations",value};
+}

@@ -148,6 +148,16 @@ with sync_playwright() as p:
     proposed=json.loads(page.locator("#plan").input_value());assert len(proposed["rooms"])==1 and proposed["rooms"][0]["turns"]==1 and len(proposed["room_templates"])==1
     page.locator("#stageApply").click();page.locator("#undoScene").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
     assert not json.loads(page.locator("#plan").input_value()).get("rooms")
+    page.locator("#sceneTool").select_option("path");box=canvas.bounding_box()
+    page.mouse.click(box["x"]+box["width"]*.45,box["y"]+box["height"]*.5);page.mouse.click(box["x"]+box["width"]*.55,box["y"]+box["height"]*.5)
+    assert canvas.get_attribute("data-path-draft-points")=="2" and not json.loads(page.locator("#plan").input_value())["paths"]
+    page.locator("#finishPath").click();page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert len(json.loads(page.locator("#plan").input_value())["paths"][0]["points"])==2
+    page.locator("#stageApply").click();page.locator("#sceneTool").select_option("population");page.locator("#populationBlocking").uncheck()
+    page.mouse.click(box["x"]+box["width"]*.5,box["y"]+box["height"]*.42)
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert json.loads(page.locator("#plan").input_value())["populations"][0]["blocking"] is False
+    page.locator("#stageCancel").click();assert not json.loads(page.locator("#plan").input_value())["populations"]
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()
