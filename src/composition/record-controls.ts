@@ -1,0 +1,38 @@
+import {assert} from "../terrain/field.ts";
+import type {ScenePlan,XY} from "./scene-plan.ts";
+import type {SceneRecord,SceneRecordRef} from "./scene-hierarchy.ts";
+type Reader=()=>[string,unknown];
+function label(root:HTMLElement,title:string,control:HTMLElement){const l=document.createElement("label");l.textContent=title;l.append(control);root.append(l);}
+function group(root:HTMLElement,title:string){const field=document.createElement("fieldset"),legend=document.createElement("legend");field.className="structured-record";legend.textContent=title;field.append(legend);root.append(field);return field;}
+function number(root:HTMLElement,title:string,key:string,value:number|undefined,min:number,max:number,step="any"){const input=document.createElement("input");input.type="number";input.min=String(min);input.max=String(max);input.step=step;input.value=value===undefined?"":String(value);input.dataset.field=key;input.setAttribute("aria-label",title);label(root,title,input);return input;}
+function readNumber(input:HTMLInputElement,optional=false){if(optional&&input.value==="")return undefined;assert(input.value!==""&&Number.isFinite(input.valueAsNumber)&&input.valueAsNumber>=Number(input.min)&&input.valueAsNumber<=Number(input.max),"Enter valid "+input.getAttribute("aria-label"));return input.valueAsNumber;}
+function select(root:HTMLElement,title:string,key:string,options:[string,string][],value:string){const control=document.createElement("select");control.dataset.field=key;control.setAttribute("aria-label",title);control.replaceChildren(...options.map(([v,t])=>new Option(t,v)));control.value=value;label(root,title,control);return control;}
+function check(root:HTMLElement,title:string,key:string,value:boolean){const control=document.createElement("input");control.type="checkbox";control.checked=value;control.dataset.field=key;control.setAttribute("aria-label",title);label(root,title,control);return control;}
+export function structuredFields(root:HTMLElement,p:ScenePlan,ref:SceneRecordRef,value:SceneRecord):{skip:Set<string>;reads:Reader[]}{
+ const skip=new Set<string>(),reads:Reader[]=[];
+ const add=(key:string,read:()=>unknown)=>{skip.add(key);reads.push(()=>[key,read()]);};
+ if(ref.collection==="populations"){
+  const pop=p.populations[ref.index],panel=group(root,"Environmental rules");
+  const region=select(panel,"Include region","region",[["","Unrestricted"],...(p.regions??[]).map(r=>[r.id,r.name] as [string,string])],pop.region??"");add("region",()=>region.value||undefined);
+  const excluded=group(panel,"Exclude regions"),checks=(p.regions??[]).map(r=>[r.id,check(excluded,r.name,"exclude_regions",pop.exclude_regions?.includes(r.id)??false)] as const);add("exclude_regions",()=>{const ids=checks.filter(([,c])=>c.checked).map(([id])=>id);return ids.length||pop.exclude_regions!==undefined?ids:undefined;});
+  const slope=number(panel,"Maximum slope (degrees; blank = unrestricted)","max_slope_deg",pop.max_slope_deg,0,90);add("max_slope_deg",()=>readNumber(slope,true));
+  const earlier=p.populations.slice(0,ref.index).flatMap(a=>a.id?[[a.id,a.id] as [string,string]]:[]);
+  const near=select(panel,"Near earlier population","near_population",[["","None"],...earlier],pop.near?.population??""),distance=number(panel,"Proximity (m)","near_distance",pop.near?.distance_m??2.5,.25,12);
+  add("near",()=>near.value?{population:near.value,distance_m:readNumber(distance)}:undefined);
+  const blocking=check(panel,"Blocks gameplay","blocking",pop.blocking??true);add("blocking",()=>pop.blocking===undefined&&blocking.checked?undefined:blocking.checked);
+  const scale=pop.scale_range??[2,2],min=number(panel,"Minimum scale","scale_min",scale[0],.25,4),max=number(panel,"Maximum scale","scale_max",scale[1],.25,4);
+  add("scale_range",()=>{const a=readNumber(min)!,b=readNumber(max)!;assert(a<=b,"Minimum scale cannot exceed maximum");return pop.scale_range===undefined&&a===2&&b===2?undefined:[a,b];});
+  // An anonymous legacy population can be named to become an earlier dependency.
+  const id=document.createElement("input");id.value=pop.id??"";id.placeholder="Optional stable ID";id.dataset.field="id";id.setAttribute("aria-label","Population ID");label(panel,"Population ID",id);add("id",()=>id.value.trim()||undefined);
+ }
+ if(ref.collection==="paths"){
+  const panel=group(root,"Path waypoints"),rows=document.createElement("div");rows.className="waypoint-list";panel.append(rows);
+  const points=(value.points as XY[]).map(p=>[...p] as XY);let inputs:{x:HTMLInputElement;y:HTMLInputElement}[]=[];
+  const collect=()=>inputs.map(({x,y})=>[readNumber(x)!,readNumber(y)!] as XY);
+  const addButton=document.createElement("button");addButton.type="button";addButton.textContent="Add waypoint";addButton.dataset.action="add-waypoint";
+  const draw=()=>{rows.replaceChildren();inputs=[];for(const [i,p] of points.entries()){const row=document.createElement("div");row.className="waypoint";const title=document.createElement("span");title.textContent="Point "+(i+1);row.append(title);const x=number(row,"X","waypoint_x",p[0],-23,23),y=number(row,"Y","waypoint_y",p[1],-15,15);inputs.push({x,y});const remove=document.createElement("button");remove.type="button";remove.textContent="Remove";remove.dataset.action="remove-waypoint";remove.disabled=points.length<=2;remove.onclick=()=>{try{const current=collect();points.splice(0,points.length,...current);if(points.length>2){points.splice(i,1);draw();}}catch(e){panel.setAttribute("data-error",String(e));}};row.append(remove);rows.append(row);}addButton.disabled=points.length>=32;};
+  addButton.onclick=()=>{try{const current=collect();points.splice(0,points.length,...current);if(points.length<32){const [x,y]=points.at(-1)!;points.push([x<=22?x+1:x-1,y]);draw();}}catch(e){panel.setAttribute("data-error",String(e));}};
+  panel.append(addButton);draw();add("points",()=>{const p=collect();assert(p.every((a,i)=>!i||Math.hypot(a[0]-p[i-1][0],a[1]-p[i-1][1])>=.5),"Adjacent waypoints must be at least 0.5 m apart");return p;});
+ }
+ return {skip,reads};
+}

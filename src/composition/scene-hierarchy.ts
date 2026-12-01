@@ -43,3 +43,20 @@ export function placePropCommand(p:ScenePlan,ref:SceneRecordRef,point:XY,duplica
  let n=1;while(p.props!.some(prop=>prop.id==="prop-copy-"+n))n++;
  return {op:"append",collection:"props",value:{...source,id:"prop-copy-"+n,point:[...point]}};
 }
+
+export type ReviewChange={label:string;detail:string};
+// A record multiset avoids treating a shifted array index as an independent edit.
+// Identity changes/order changes still show as changed groups; no new history store.
+export function sceneReview(before:ScenePlan,after:ScenePlan):ReviewChange[]{
+ const changes:ReviewChange[]=[];
+ for(const field of ["name","seed","spacing_m"] as const)if(before[field]!==after[field])changes.push({label:field.replaceAll("_"," "),detail:String(before[field])+" → "+String(after[field])});
+ if(JSON.stringify(before.materials)!==JSON.stringify(after.materials))changes.push({label:"Materials",detail:(before.materials?.length??2)+" → "+(after.materials?.length??2)+" palette entries; bindings changed"});
+ for(const collection of collections){
+  const a=before[collection]??[],b=after[collection]??[],aa=a.map(x=>JSON.stringify(x)),bb=b.map(x=>JSON.stringify(x));
+  if(JSON.stringify(aa)===JSON.stringify(bb)&&Object.hasOwn(before,collection)===Object.hasOwn(after,collection))continue;
+  const remaining=[...bb];let unmatched=0;for(const key of aa){const i=remaining.indexOf(key);if(i<0)unmatched++;else remaining.splice(i,1);}
+  const label=groupNames[collection],detail=a.length+" → "+b.length+" records"+(unmatched||remaining.length?" · "+unmatched+" previous / "+remaining.length+" proposed entries differ":" · order or optional collection presence changed");
+  changes.push({label,detail});
+ }
+ return changes;
+}

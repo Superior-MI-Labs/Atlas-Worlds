@@ -172,6 +172,21 @@ with sync_playwright() as p:
     joined=json.loads(page.locator("#plan").input_value());assert len(joined["rooms"])==2 and len(joined["room_connections"])==1 and len(joined["room_templates"])==1
     page.locator("#stageApply").click();page.locator("#undoScene").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
     assert len(json.loads(page.locator("#plan").input_value())["rooms"])==1
+    page.locator("#example").select_option("regional");page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Regional woodland composition')")
+    page.locator("#hierarchyFilter").fill("understory");page.locator("#worldHierarchy button",has_text="understory").click()
+    page.locator('#recordFields select[data-field="near_population"]').select_option("canopy")
+    page.locator('#recordFields input[data-field="near_distance"]').fill("3.5")
+    page.locator('#recordFields input[data-field="max_slope_deg"]').fill("15")
+    page.locator("#previewRecord").click();page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    proposed=json.loads(page.locator("#plan").input_value());assert proposed["populations"][1]["near"]["distance_m"]==3.5 and proposed["populations"][1]["max_slope_deg"]==15
+    assert "Populations" in page.locator("#previewChanges").text_content()
+    page.locator("#stageCancel").click();assert json.loads(page.locator("#plan").input_value())["populations"][1]["near"]["distance_m"]==2.5
+    page.locator("#hierarchyFilter").fill("Paths");page.locator("#worldHierarchy button",has_text="Paths 1").click()
+    page.locator('#recordFields button[data-action="add-waypoint"]').click()
+    assert page.locator("#recordFields .waypoint").count()==3
+    page.locator("#previewRecord").click();page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert len(json.loads(page.locator("#plan").input_value())["paths"][0]["points"])==3 and "Paths" in page.locator("#previewChanges").text_content()
+    page.locator("#stageApply").click();assert not page.locator("#previewReview").is_visible()
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()
