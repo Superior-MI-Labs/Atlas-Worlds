@@ -32,6 +32,16 @@ jobs:
           python3 tests/browser.py
           python3 tests/browser_atlas.py
           python3 tests/browser_study.py
+      - name: Public Atlas artwork evidence (independent, nonblocking)
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          python3 -m http.server 4173 --directory dist >/tmp/worlds-live-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          python3 tests/browser_live_artwork.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -40,6 +50,10 @@ jobs:
             /tmp/atlas-worlds-foundation.png
             /tmp/atlas-worlds-content.png
             /tmp/atlas-worlds-study.png
+            /tmp/atlas-worlds-phase5.png
+            /tmp/atlas-worlds-live-artwork.json
+            /tmp/atlas-worlds-live-isometric.png
+            /tmp/atlas-worlds-live-dimetric.png
             package-lock.json
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v3
