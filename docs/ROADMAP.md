@@ -10,8 +10,9 @@ These are prototypes, not proof of production visual or navigation quality.
 
 ## Phase 5 — creator workflow (current)
 - Qualified: derived hierarchy and inspector (#32), direct selection and prop transforms (#33), unified exact artwork shelf, blank worlds and room placement (#34). All use existing scene commands; portable project save/open retains bounded history.
-- Current candidate: native polyline path drafting and population placement, offline interoperable planner fixture and explicit AI request discard. Qualify before claiming release.
-- Remaining: doorway snapping using the existing room compiler, editable path/population constraints and template authoring without raw JSON, preview review and recovery, project usability, human review of real Atlas artwork. Avoid separate manual and AI state.
+- Qualified and merged (#35): native polyline path drafting and population placement, offline interoperable planner fixture and explicit AI request discard.
+- Current candidate: structured room kit authoring and doorway snapping through shared doorway frames and the existing compiler. Qualify before claiming release.
+- Remaining after candidate: editable path/population constraints, richer template editing and preview review/recovery, project usability, human review of real Atlas artwork. Avoid separate manual and AI state.
 - Gate: create, inspect, modify, cancel, undo, save, reopen and export a complete woodland/inn scene without rewriting the full manifest; browser tests plus human review.
 
 ## Phase 6 — visual and structural fidelity

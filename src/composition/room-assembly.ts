@@ -14,6 +14,13 @@ const id=(s:unknown)=>typeof s==="string"&&/^[a-z][a-z0-9-]{0,23}$/.test(s);
 const vec=(v:unknown,a:number,b:number)=>Array.isArray(v)&&v.length===2&&v.every(n=>number(n,a,b));
 const sides=["north","east","south","west"] as const;
 const rotate=(p:XY,t:number):XY=>t===0?p:t===1?[-p[1],p[0]]:t===2?[-p[0],-p[1]]:[p[1],-p[0]];
+// Shared local doorway frame: the placement tool and compiler use the same
+// authored threshold and facing, so a snapped proposal cannot drift from geometry.
+export function doorwayFrame(template:RoomTemplate,door:Door,turns:number):{threshold:XY;normal:XY;inside:XY;outside:XY}{
+ const horizontal=door.side==="north"||door.side==="south",sign=door.side==="north"||door.side==="east"?1:-1,outer=template.size_m[horizontal?1:0]/2;
+ const point=(v:number):XY=>rotate(horizontal?[door.offset_m,v]:[v,door.offset_m],turns);
+ return {threshold:point(sign*outer),normal:rotate(horizontal?[0,sign]:[sign,0],turns),inside:point(sign*(outer-template.wall_thickness_m-1)),outside:point(sign*(outer+1))};
+}
 export function compileRooms(templates:readonly RoomTemplate[]=[],instances:readonly RoomInstance[]=[],height:(x:number,y:number)=>number,connections:readonly RoomConnection[]=[]):RoomLayout{
  assert(Array.isArray(connections)&&connections.length<=16,"Room connection budget exceeded");
  assert(Array.isArray(templates)&&templates.length<=8&&Array.isArray(instances)&&instances.length<=8,"Room assembly budget exceeded");
@@ -54,8 +61,8 @@ export function compileRooms(templates:readonly RoomTemplate[]=[],instances:read
    if(!door){block("wall","wall",-span/2,span/2,floor,H);continue;}
    const lo=door.offset_m-door.width_m/2,hi=door.offset_m+door.width_m/2;
    block("left","wall",-span/2,lo,floor,H);block("right","wall",hi,span/2,floor,H);block("lintel","lintel",lo,hi,floor+door.height_m,H-door.height_m);
-   const outer=horizontal?h/2:w/2,inside=world(point(door.offset_m,sign*(outer-wall-1))),outside=world(point(door.offset_m,sign*(outer+1)));
-   anchors.push({id:prefix+door.id,room:a.id,door:door.id,surface:floorId,inside,outside,threshold:world(point(door.offset_m,sign*outer)),normal:rotate(horizontal?[0,sign]:[sign,0],a.turns),floor_z:base+floor,width_m:door.width_m,ground:a.ground_entrances.includes(door.id)});
+   const frame=doorwayFrame(t,door,a.turns),translate=(p:XY):XY=>[a.center[0]+p[0],a.center[1]+p[1]],inside=translate(frame.inside),outside=translate(frame.outside);
+   anchors.push({id:prefix+door.id,room:a.id,door:door.id,surface:floorId,inside,outside,threshold:translate(frame.threshold),normal:frame.normal,floor_z:base+floor,width_m:door.width_m,ground:a.ground_entrances.includes(door.id)});
    if(a.ground_entrances.includes(door.id)){
     assert(Math.abs(outside[0])<=23&&Math.abs(outside[1])<=15&&Math.abs(height(...outside)-base)<=.4,"Ground entrance requires an accessible level approach");
     links.push({from:{surface:"ground",point:outside},to:{surface:floorId,point:inside}});
