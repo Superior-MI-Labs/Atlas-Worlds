@@ -20,6 +20,7 @@ These are prototypes, not proof of production visual or navigation quality.
 
 ## Phase 6 — visual and structural fidelity (current)
 - First candidate: up to four additional exact terrain layers using the shared palette, ordered normalized blending, inward region feather and optional slope restriction. Paths retain priority; the independent raster and both mesh backends share authored weight evaluation.
+- Architectural surface candidate: exact floor/wall/roof template materials, inherited by compiler parts (lintels use wall), shared six-surface budget and ordinary inspector/AI edits. Terrain and buildings reuse matching exact palette slots. No PBR or per-face materials yet.
 - Generalize material fields and layer blends without coupling to vertex density; authored structure materials and directional sprite views, contact and occlusion diagnostics; doors, levels, stairs, attachment and assembly connections only when supported by spatial contracts.
 - Gate: visually review actual Atlas scenes at locked game projection; validate collisions, passage clearance, structural support, sprite pivots and consistent scale. No diagnostic-only claim of production quality.
 

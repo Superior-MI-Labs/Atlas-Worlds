@@ -282,7 +282,14 @@ with sync_playwright() as p:
     assert "480 KiB" in work.locator("#surfaceStats").text_content()
     work.locator("#surfaceDetail").select_option("vertex")
     work.locator("#surfaceDetail").select_option("raster")
+    # Reuse the qualified palette on architectural parts; no geometry changes.
+    work.locator("#hierarchyFilter").fill("kit-1");work.locator("#worldHierarchy button",has_text="kit-1").click()
+    work.locator('#recordFields select[data-field="room_floor_material"]').select_option(label="Reference trail")
+    work.locator('#recordFields select[data-field="room_wall_material"]').select_option(label="Fixture grass")
+    work.locator('#recordFields select[data-field="room_roof_material"]').select_option(label="Reference meadow")
+    work.locator("#previewRecord").click();commit_preview()
     before_ai=download(work,"#exportPlan")
+    assert set(before_ai["room_templates"][0]["surfaces"])=={"floor","wall","roof"}
     assert len(before_ai["paths"])==1 and len(before_ai["regions"])==1 and len(before_ai["populations"])==1
     assert len(before_ai["rooms"])==2 and len(before_ai["room_connections"])==1
     assert int(world_canvas.get_attribute("data-sprites"))>0
