@@ -224,6 +224,96 @@ with sync_playwright() as p:
     changed=json.loads(study.locator("#plan").input_value());assert changed["props"][1]["asset"]==new_asset and changed["populations"]==original["populations"]
     study.locator("#stageCancel").click()
     assert not study_errors,study_errors
+    # Phase 5 acceptance: start blank and author a complete connected scene via UI.
+    # No full manifest injection; only the explicit, session-bound AI reply is JSON.
+    work,work_errors=setup(browser)
+    work.goto("http://127.0.0.1:4173/study.html")
+    work.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
+    work.locator("#example").select_option("blank")
+    work.wait_for_function("document.querySelector('#studyStatus').textContent.includes('New world')")
+    world_canvas=work.locator("#studyView")
+    def commit_preview():
+        work.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+        assert work.locator("#stageApply").is_enabled()
+        work.locator("#stageApply").click()
+        work.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
+    def terrain_click(u,v):
+        box=world_canvas.bounding_box()
+        work.mouse.click(box["x"]+box["width"]*u,box["y"]+box["height"]*v)
+    def qualify(query):
+        work.locator("#assetQuery").fill(query)
+        work.locator("#assetSearch").click()
+        work.wait_for_function("document.querySelector('#assetSearchStatus').textContent.startsWith('1 metadata candidates')")
+        work.locator("#qualifyAsset").click()
+        work.wait_for_function("document.querySelector('#assetSearchStatus').textContent==='Verified exact Atlas archive'")
+    for query in ["smi.material.gflow.fc1381de","smi.material.gflow.ede18f97","smi.world.fantasy.recovered.trees-20261125.painted-broadleaf-tree","smi.world.fantasy.recovered.chests-20261125.weathered-wood-chest"]:
+        qualify(query)
+    work.locator("#ground").select_option(label="Reference meadow")
+    work.locator("#road").select_option(label="Reference trail")
+    work.locator("#applyArt").click();commit_preview()
+    work.locator("#homeStudy").click()
+    work.locator("#sceneTool").select_option("path")
+    terrain_click(.44,.57);terrain_click(.56,.57)
+    work.locator("#finishPath").click();commit_preview()
+    work.locator("#sceneTool").select_option("region")
+    terrain_click(.38,.38);terrain_click(.62,.62);commit_preview()
+    work.locator("#propAsset").select_option(label="Reference broadleaf")
+    work.locator("#populationRadius").fill("12")
+    work.locator("#populationDensity").fill("1")
+    work.locator("#populationSpacing").fill("2")
+    work.locator("#sceneTool").select_option("population")
+    terrain_click(.45,.45);commit_preview()
+    work.locator("summary",has_text="Create room template").click()
+    work.locator("#previewKit").click();commit_preview()
+    work.locator("#roomTemplate").select_option("template:kit-1")
+    work.locator("#roomEntrance").select_option("south")
+    work.locator("#sceneTool").select_option("room")
+    work.locator("#homeStudy").click();terrain_click(.5,.5);commit_preview()
+    work.locator("#roomEntrance").select_option("")
+    work.locator("#joinSource").select_option("south")
+    work.locator("#joinTarget").select_option(index=1)
+    work.locator("#previewJoin").click();commit_preview()
+    before_ai=download(work,"#exportPlan")
+    assert len(before_ai["paths"])==1 and len(before_ai["regions"])==1 and len(before_ai["populations"])==1
+    assert len(before_ai["rooms"])==2 and len(before_ai["room_connections"])==1
+    assert int(world_canvas.get_attribute("data-sprites"))>0
+    work.locator("#worldInstruction").fill("Name this Woodland inn and place a chest outside.")
+    packet=download(work,"#exportRequest")
+    chest=next(a["binding"] for a in packet["qualified_assets"] if a["name"]=="Reference chest")
+    answer={**packet["example_response"],"commands":[{"op":"set","field":"name","value":"Woodland inn acceptance"},{"op":"append","collection":"props","value":{"id":"inn-chest","point":[-12,-6],"asset":chest,"scale":1,"yaw_deg":0,"blocking":False}}]}
+    work.locator("#aiReplyFile").set_input_files({"name":"reply.json","mimeType":"application/json","buffer":json.dumps(answer).encode()})
+    work.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert work.locator("#previewChanges").is_visible()
+    work.locator("#stageCancel").click()
+    assert download(work,"#exportPlan")==before_ai
+    work.locator("#previewAIReply").click();commit_preview()
+    finished=download(work,"#exportPlan")
+    assert finished["name"]=="Woodland inn acceptance" and finished["props"][0]["asset"]["ref"]["archive_sha256"]==digest
+    work.locator("#gameGrid").select_option("square")
+    graph=download(work,"#exportGrid")
+    assert graph["schema"]=="atlas-worlds-study-grid/1" and len(graph["links"])>=2
+    work.locator("#undoScene").click()
+    work.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
+    assert download(work,"#exportPlan")==before_ai
+    project=download(work,"#saveProject")
+    assert project["scene"]==before_ai and project["redo"][-1]==finished
+    reopened,reopen_errors=setup(browser)
+    reopened.goto("http://127.0.0.1:4173/study.html")
+    reopened.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
+    reopened.locator("#projectFile").set_input_files({"name":"project.json","mimeType":"application/json","buffer":json.dumps(project).encode()})
+    reopened.wait_for_function("document.querySelector('#projectStatus').textContent.includes('history restored')")
+    assert download(reopened,"#exportPlan")==before_ai and reopened.locator("#previewAIReply").is_disabled()
+    reopened.locator("#redoScene").click()
+    reopened.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Woodland inn acceptance')")
+    assert download(reopened,"#exportPlan")==finished
+    reopened.locator("#gameGrid").select_option("square")
+    assert download(reopened,"#exportGrid")==graph
+    reopened.locator("#cameraMode").select_option("isometric")
+    reopened.locator("#showRoofs").uncheck()
+    reopened.screenshot(path="/tmp/atlas-worlds-phase5.png")
+    assert not work_errors+reopen_errors,work_errors+reopen_errors
+    print("Phase 5 complete creator workflow: blank world, exact fixture materials and sprites, path, region, population, joined rooms, AI proposal cancel/apply, project reopen, redo and deterministic grid export PASS")
+    work.close();reopened.close()
     bad,bad_errors=setup(browser,True)
     bad.locator("#catalogToggle").click()
     bad.locator("#catalogResults .catalog-item").filter(has_text="Fixture grass").get_by_role("button",name="Use as A",exact=True).click()
