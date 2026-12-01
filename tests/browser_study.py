@@ -187,6 +187,34 @@ with sync_playwright() as p:
     page.locator("#previewRecord").click();page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
     assert len(json.loads(page.locator("#plan").input_value())["paths"][0]["points"])==3 and "Paths" in page.locator("#previewChanges").text_content()
     page.locator("#stageApply").click();assert not page.locator("#previewReview").is_visible()
+    page.locator("#example").select_option("connected");page.wait_for_function("document.querySelector('#studyStatus').textContent.includes('Connected roadside inn')")
+    page.locator("#hierarchyFilter").fill("inn-room");page.locator("#worldHierarchy button",has_text="inn-room").click()
+    # The shared template's joined opening cannot be removed without also editing the connection.
+    page.locator('#recordFields input[data-field="door_east"]').uncheck()
+    page.locator("#previewRecord").click()
+    page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Rejected')")
+    assert canvas.get_attribute("data-edit-preview")=="false"
+    assert len(json.loads(page.locator("#plan").input_value())["room_connections"])==1
+    page.locator('#recordFields input[data-field="door_east"]').check()
+    page.locator('#recordFields input[data-field="door_east_height"]').fill("2.5")
+    page.locator("#previewRecord").click();page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert next(d for d in json.loads(page.locator("#plan").input_value())["room_templates"][0]["doors"] if d["side"]=="east")["height_m"]==2.5
+    page.locator("#stageApply").click()
+    saved=json.loads(page.locator("#plan").input_value())
+    page.locator("#plan").fill("{invalid")
+    page.locator("#restoreManifest").click();assert json.loads(page.locator("#plan").input_value())==saved
+    rev=canvas.get_attribute("data-scene-revision")
+    page.locator("#sceneFile").set_input_files({"name":"invalid.json","mimeType":"application/json","buffer":b"{}"})
+    page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Rejected')")
+    assert canvas.get_attribute("data-scene-revision")==rev and json.loads(page.locator("#plan").input_value())==saved
+    page.locator("#sceneFile").set_input_files({"name":"scene.json","mimeType":"application/json","buffer":json.dumps(pick_scene).encode()})
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    assert json.loads(page.locator("#plan").input_value())==pick_scene
+    page.locator("#stageCancel").click();assert json.loads(page.locator("#plan").input_value())==saved
+    page.locator("#sceneFile").set_input_files({"name":"scene.json","mimeType":"application/json","buffer":json.dumps(pick_scene).encode()})
+    page.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    page.locator("#stageApply").click();page.locator("#undoScene").click();page.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
+    assert json.loads(page.locator("#plan").input_value())==saved
     assert not errors,errors
     page.screenshot(path="/tmp/atlas-worlds-study.png")
     browser.close()

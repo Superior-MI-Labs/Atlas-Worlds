@@ -28,3 +28,13 @@ test("snapping rejects occupied and ground anchors, incompatible widths and inva
  assert.throws(()=>apply(edge,snapRoom(edge.current,"builtin","entry",{room:"edge",door:"entry"},"")),/bounds/);
  assert.equal(edge.current.rooms.length,1);
 });
+
+test("shared room template edits preserve connections or reject atomically",()=>{
+ const s=new SceneSession(examples.connected),before=s.current,t=before.room_templates[0];
+ const update=value=>apply(s,[{op:"replace",collection:"room_templates",index:0,value}]);
+ const changed=update({...t,doors:t.doors.map(d=>({...d,height_m:2.5}))});
+ assert.equal(roomLayout(changed).joins.length,1);assert.deepEqual(changed.rooms,before.rooms);
+ assert.throws(()=>update({...t,doors:t.doors.filter(d=>d.id!=="passage")}),/Unknown doorway/);
+ assert.deepEqual(s.current,before);
+ s.stage(changed,s.revision);s.commit();s.travel(false);assert.deepEqual(s.current,before);
+});

@@ -1,4 +1,5 @@
 import {assert} from "../terrain/field.ts";
+import type {Door} from "./room-assembly.ts";
 import type {ScenePlan,XY} from "./scene-plan.ts";
 import type {SceneRecord,SceneRecordRef} from "./scene-hierarchy.ts";
 type Reader=()=>[string,unknown];
@@ -33,6 +34,27 @@ export function structuredFields(root:HTMLElement,p:ScenePlan,ref:SceneRecordRef
   const draw=()=>{rows.replaceChildren();inputs=[];for(const [i,p] of points.entries()){const row=document.createElement("div");row.className="waypoint";const title=document.createElement("span");title.textContent="Point "+(i+1);row.append(title);const x=number(row,"X","waypoint_x",p[0],-23,23),y=number(row,"Y","waypoint_y",p[1],-15,15);inputs.push({x,y});const remove=document.createElement("button");remove.type="button";remove.textContent="Remove";remove.dataset.action="remove-waypoint";remove.disabled=points.length<=2;remove.onclick=()=>{try{const current=collect();points.splice(0,points.length,...current);if(points.length>2){points.splice(i,1);draw();}}catch(e){panel.setAttribute("data-error",String(e));}};row.append(remove);rows.append(row);}addButton.disabled=points.length>=32;};
   addButton.onclick=()=>{try{const current=collect();points.splice(0,points.length,...current);if(points.length<32){const [x,y]=points.at(-1)!;points.push([x<=22?x+1:x-1,y]);draw();}}catch(e){panel.setAttribute("data-error",String(e));}};
   panel.append(addButton);draw();add("points",()=>{const p=collect();assert(p.every((a,i)=>!i||Math.hypot(a[0]-p[i-1][0],a[1]-p[i-1][1])>=.5),"Adjacent waypoints must be at least 0.5 m apart");return p;});
+ }
+ if(ref.collection==="room_templates"){
+  const template=p.room_templates![ref.index],panel=group(root,"Door openings");
+  const info=document.createElement("p");info.textContent=(p.rooms??[]).filter(r=>r.template===template.id).length+" room instances use this template. All affected geometry and connections must remain valid.";panel.append(info);
+  const sides=["north","south","east","west"] as const,used=new Set(template.doors.map(d=>d.id));
+  const controls=sides.map(side=>{
+   const existing=template.doors.find(d=>d.side===side),field=group(panel,side);
+   let id=existing?.id??side;if(!existing){let i=1;while(used.has(id))id=side+"-"+i++;used.add(id);}
+   const enabled=check(field,"Opening enabled","door_"+side,!!existing),offset=number(field,"Offset (m)","door_"+side+"_offset",existing?.offset_m??0,-6,6),width=number(field,"Width (m)","door_"+side+"_width",existing?.width_m??3,1.5,6),height=number(field,"Height (m)","door_"+side+"_height",existing?.height_m??2.4,2.2,4.75);
+   return {side,id,enabled,offset,width,height};
+  });
+  // Preserve existing door order and identity; append newly enabled walls.
+  add("doors",()=>{const result:Door[]=controls.filter(c=>c.enabled.checked).map(c=>({id:c.id,side:c.side,offset_m:readNumber(c.offset)!,width_m:readNumber(c.width)!,height_m:readNumber(c.height)!}));return [...template.doors.flatMap(d=>result.filter(r=>r.id===d.id)),...result.filter(r=>!template.doors.some(d=>d.id===r.id))];});
+ }
+ if(ref.collection==="rooms"){
+  const room=p.rooms![ref.index],panel=group(root,"Room instance");
+  const template=select(panel,"Template","template",(p.room_templates??[]).map(t=>[t.id,t.id]),room.template);add("template",()=>template.value);
+  const rotation=select(panel,"Orientation","turns",["0","1","2","3"].map(t=>[t,Number(t)*90+"°"]),String(room.turns));add("turns",()=>Number(rotation.value));
+  const entrances=group(panel,"Ground entrances");let checks:{id:string;control:HTMLInputElement}[]=[];
+  const draw=()=>{const chosen=(p.room_templates??[]).find(t=>t.id===template.value),previous=checks.length?checks.filter(c=>c.control.checked).map(c=>c.id):room.ground_entrances;entrances.querySelectorAll("label").forEach(l=>l.remove());checks=(chosen?.doors??[]).map(d=>({id:d.id,control:check(entrances,d.id+" · "+d.side,"ground_entrance",previous.includes(d.id))}));};
+  template.onchange=draw;draw();add("ground_entrances",()=>checks.filter(c=>c.control.checked).map(c=>c.id));
  }
  return {skip,reads};
 }
