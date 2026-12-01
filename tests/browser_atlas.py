@@ -198,9 +198,17 @@ with sync_playwright() as p:
     study.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
     assert cv.get_attribute("data-scene-revision")==str(request["context"]["revision"])
     assert len(json.loads(study.locator("#plan").input_value())["props"])==2
+    study.locator("#stageCancel").click();assert json.loads(study.locator("#plan").input_value())==reference
+    assert cv.get_attribute("data-scene-revision")==str(request["context"]["revision"])
+    study.locator("#previewAIReply").click();study.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
     study.locator("#commitEdits").click()
     assert study.locator("#previewAIReply").is_disabled()
     assert "stale" in study.locator("#requestStatus").text_content()
+    study.locator("#discardAIRequest").click();assert study.locator("#importAIReply").is_disabled()
+    assert "No exported AI request" in study.locator("#requestStatus").text_content()
+    study.locator("#undoScene").click();study.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
+    assert json.loads(study.locator("#plan").input_value())==reference
+    study.locator("#redoScene").click();study.wait_for_function("document.querySelector('#studyStatus').textContent.startsWith('Ready')")
     study.locator("#hierarchyFilter").fill("fixture-prop");study.locator("#worldHierarchy button",has_text="fixture-prop").click()
     study.locator("#moveSelected").click();study.locator("#homeStudy").click();box=cv.bounding_box();study.mouse.click(box["x"]+box["width"]*.57,box["y"]+box["height"]*.52)
     study.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
