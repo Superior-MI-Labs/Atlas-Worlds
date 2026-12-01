@@ -35,6 +35,7 @@ export function structuredFields(root:HTMLElement,p:ScenePlan,ref:SceneRecordRef
   addButton.onclick=()=>{try{const current=collect();points.splice(0,points.length,...current);if(points.length<32){const [x,y]=points.at(-1)!;points.push([x<=22?x+1:x-1,y]);draw();}}catch(e){panel.setAttribute("data-error",String(e));}};
   panel.append(addButton);draw();add("points",()=>{const p=collect();assert(p.every((a,i)=>!i||Math.hypot(a[0]-p[i-1][0],a[1]-p[i-1][1])>=.5),"Adjacent waypoints must be at least 0.5 m apart");return p;});
  }
+ if(ref.collection==="surface_layers"){const layer=p.surface_layers![ref.index],panel=group(root,"Material layer");const region=select(panel,"Region","region",[["","Whole terrain"],...(p.regions??[]).map(r=>[r.id,r.name] as [string,string])],layer.region??"");add("region",()=>region.value||undefined);const slope=number(panel,"Minimum slope (blank = unrestricted)","min_slope_deg",layer.min_slope_deg,0,90);add("min_slope_deg",()=>readNumber(slope,true));const info=document.createElement("p");info.textContent="Exact material: "+layer.material.ref.id+" @ "+layer.material.ref.archive_sha256.slice(0,12);panel.append(info);add("material",()=>layer.material);}
  if(ref.collection==="room_templates"){
   const template=p.room_templates![ref.index],panel=group(root,"Door openings");
   const info=document.createElement("p");info.textContent=(p.rooms??[]).filter(r=>r.template===template.id).length+" room instances use this template. All affected geometry and connections must remain valid.";panel.append(info);

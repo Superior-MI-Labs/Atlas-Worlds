@@ -1,6 +1,6 @@
 import {assert} from "../terrain/field.ts";
 import {parseScenePlan,planPlacements,type ScenePlan} from "./scene-plan.ts";
-export const collections=["hills","paths","populations","structures","links","props","room_templates","rooms","room_connections","regions"] as const;
+export const collections=["hills","paths","populations","structures","links","props","room_templates","rooms","room_connections","regions","surface_layers"] as const;
 export type Collection=typeof collections[number];
 const fields=["name","seed","spacing_m","materials"] as const;
 type Field=typeof fields[number];

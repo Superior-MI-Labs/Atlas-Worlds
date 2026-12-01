@@ -1,8 +1,8 @@
 import {assert,WorldDomain,type Vec3} from "../terrain/field.ts";
 import {latticeHash} from "./spatial-pattern.ts";
 import {meshBuffer,meshChunk,type MeshData,type Vertex} from "../terrain/mesh.ts";
-import {TOTAL,type Weights} from "./material-weights.ts";
-import {validatePalette,validateSprite,type SpriteBinding,type MaterialBinding} from "./content-binding.ts";
+import {TOTAL,blendWeights,type Weights} from "./material-weights.ts";
+import {validatePalette,validateSprite,validateSurface,type SurfaceBinding,type SpriteBinding,type MaterialBinding} from "./content-binding.ts";
 import type {Placement} from "./placements.ts";
 import {compileRooms,type RoomTemplate,type RoomInstance,type RoomPart,type RoomConnection} from "./room-assembly.ts";
 export type XY=readonly [number,number];
@@ -15,14 +15,15 @@ export type StudyPlacement=Placement&{blocking:boolean};
 export type Structure={center:XY;size_m:Vec3;elevation_offset_m:number;id?:string;walkable?:boolean};
 export type SurfaceEndpoint={surface:string;point:XY};
 export type SurfaceLink={from:SurfaceEndpoint;to:SurfaceEndpoint};
-export type ScenePlan={schema:"atlas-worlds-study/1";name:string;seed:number;spacing_m:.5|1|2;hills:Hill[];paths:Path[];populations:Population[];structures:Structure[];materials?:MaterialBinding[];links?:SurfaceLink[];props?:SceneProp[];room_templates?:RoomTemplate[];rooms?:RoomInstance[];room_connections?:RoomConnection[];regions?:SemanticRegion[]};
+export type SurfaceLayer={id:string;material:SurfaceBinding;opacity:number;feather_m:number;region?:string;min_slope_deg?:number};
+export type ScenePlan={schema:"atlas-worlds-study/1";name:string;seed:number;spacing_m:.5|1|2;hills:Hill[];paths:Path[];populations:Population[];structures:Structure[];materials?:MaterialBinding[];surface_layers?:SurfaceLayer[];links?:SurfaceLink[];props?:SceneProp[];room_templates?:RoomTemplate[];rooms?:RoomInstance[];room_connections?:RoomConnection[];regions?:SemanticRegion[]};
 const shape=(o:unknown,keys:string[],optional:string[]=[])=>!!o&&typeof o==="object"&&!Array.isArray(o)&&keys.every(k=>Object.hasOwn(o,k))&&Object.keys(o).every(k=>keys.includes(k)||optional.includes(k));
 const bounded=(n:unknown,min:number,max:number)=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
 const xy=(p:unknown):p is XY=>Array.isArray(p)&&p.length===2&&bounded(p[0],-23,23)&&bounded(p[1],-15,15);
 const list=(v:unknown,n:number)=>Array.isArray(v)&&v.length<=n;
 export function parseScenePlan(raw:unknown):ScenePlan{
  const p=raw as ScenePlan;
- assert(shape(p,["schema","name","seed","spacing_m","hills","paths","populations","structures"],["materials","links","props","room_templates","rooms","room_connections","regions"])&&p.schema==="atlas-worlds-study/1"&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=80&&Number.isSafeInteger(p.seed)&&bounded(p.seed,0,2147483647)&&[.5,1,2].includes(p.spacing_m),"Invalid study manifest");
+ assert(shape(p,["schema","name","seed","spacing_m","hills","paths","populations","structures"],["materials","surface_layers","links","props","room_templates","rooms","room_connections","regions"])&&p.schema==="atlas-worlds-study/1"&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=80&&Number.isSafeInteger(p.seed)&&bounded(p.seed,0,2147483647)&&[.5,1,2].includes(p.spacing_m),"Invalid study manifest");
  assert(list(p.hills,12)&&list(p.paths,8)&&list(p.populations,8)&&list(p.structures,32),"Study feature budget exceeded");
  for(const h of p.hills)assert(shape(h,["center","radius_m","height_m"])&&xy(h.center)&&bounded(h.radius_m,1,32)&&bounded(h.height_m,-2,6),"Invalid hill");
  for(const path of p.paths)assert(shape(path,["points","width_m"])&&list(path.points,32)&&path.points.length>=2&&path.points.every(xy)&&bounded(path.width_m,.5,8),"Invalid path");
@@ -43,13 +44,30 @@ export function parseScenePlan(raw:unknown):ScenePlan{
  for(const a of layout.parts.filter(b=>b.role==="floor"))for(const b of p.structures)assert(Math.abs(a.center[0]-b.center[0])>=(a.size_m[0]+b.size_m[0])/2||Math.abs(a.center[1]-b.center[1])>=(a.size_m[1]+b.size_m[1])/2,"Room overlaps existing structure");
  if(p.links!==undefined){assert(list(p.links,64),"Invalid surface links");const validEndpoint=(e:SurfaceEndpoint)=>{if(!shape(e,["surface","point"])||!xy(e.point))return false;if(e.surface==="ground")return true;const b=[...p.structures,...layout.parts].find(b=>b.walkable&&b.id===e.surface);return !!b&&Math.abs(e.point[0]-b.center[0])<=b.size_m[0]/2&&Math.abs(e.point[1]-b.center[1])<=b.size_m[1]/2;};for(const l of p.links)assert(shape(l,["from","to"])&&validEndpoint(l.from)&&validEndpoint(l.to)&&l.from.surface!==l.to.surface,"Invalid explicit surface link");}
  if(p.materials!==undefined){const m=validatePalette(p.materials);assert(m.length===4,"Study requires two exact Atlas surface bindings");}
+ if(p.surface_layers!==undefined){assert(list(p.surface_layers,4)&&(!p.surface_layers.length||p.materials),"Surface layers require a ground/path palette (maximum four layers)");const layerIds=new Set<string>();for(const l of p.surface_layers){assert(shape(l,["id","material","opacity","feather_m"],["region","min_slope_deg"])&&identifier(l.id)&&!layerIds.has(l.id)&&bounded(l.opacity,0,1)&&bounded(l.feather_m,0,8)&&(l.region===undefined||regionIds.has(l.region))&&(l.min_slope_deg===undefined||bounded(l.min_slope_deg,0,90)),"Invalid surface layer");validateSurface(l.material);layerIds.add(l.id);}validatePalette(scenePalette(p));}
  return structuredClone(p);
 }
 const distance=(a:XY,b:XY)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 function segmentDistance(x:XY,a:XY,b:XY){const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x[0]-a[0])*dx+(x[1]-a[1])*dy)/(dx*dx+dy*dy||1)));return distance(x,[a[0]+t*dx,a[1]+t*dy]);}
 export function elevation(p:ScenePlan,x:number,y:number){return Math.max(-3,Math.min(6,p.hills.reduce((z,h)=>{const t=Math.max(0,1-distance([x,y],h.center)/h.radius_m);return z+h.height_m*t*t*(3-2*t);},.35)));}
 export function roadWeight(p:ScenePlan,x:number,y:number){let w=0;for(const road of p.paths)for(let i=1;i<road.points.length;i++){const d=segmentDistance([x,y],road.points[i-1],road.points[i]);w=Math.max(w,Math.max(0,Math.min(1,(road.width_m/2+.5-d))));}return w;}
-function weights(p:ScenePlan,x:number,y:number):Weights{const w=Math.round(roadWeight(p,x,y)*TOTAL);return p.materials?[0,0,TOTAL-w,w]:[w,0];}
+// The authored base pair remains backward compatible. Extra palette slots derive
+// from exact layer bindings, never from mutable indexes stored in a manifest.
+export function scenePalette(p:ScenePlan):MaterialBinding[]{return [...(p.materials??["diagnostic:a","diagnostic:b"]),...(p.surface_layers??[]).map(l=>l.material)];}
+export function surfaceWeights(p:ScenePlan,x:number,y:number):Weights{
+ const w=Math.round(roadWeight(p,x,y)*TOTAL);if(!p.materials)return [w,0];
+ if(!p.surface_layers?.length)return [0,0,TOTAL-w,w];
+ let result:Weights=[0,0,TOTAL,0];
+ const smooth=(t:number)=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+ for(const [i,l] of p.surface_layers.entries()){
+  let strength=l.opacity;
+  if(l.region){const r=p.regions!.find(r=>r.id===l.region)!;if(!regionContains(r,x,y))continue;const edge=Math.min(x-r.min[0],r.max[0]-x,y-r.min[1],r.max[1]-y);if(l.feather_m>0)strength*=smooth(edge/l.feather_m);}
+  if(l.min_slope_deg!==undefined){const slope=slopeDegrees(p,x,y);strength*=smooth((slope-l.min_slope_deg)/5);}
+  if(strength<=0)continue;const target=Array(5+i).fill(0) as number[];target[4+i]=TOTAL;result=blendWeights(result,target,strength);
+ }
+ return blendWeights(result,[0,0,0,TOTAL],w/TOTAL);
+}
+const weights=surfaceWeights;
 export function roomLayout(p:ScenePlan){return compileRooms(p.room_templates,p.rooms,(x,y)=>elevation(p,x,y),p.room_connections);}
 export function sceneStructures(p:ScenePlan):(Structure|RoomPart)[]{return [...p.structures,...roomLayout(p).parts];}
 export function regionContains(r:SemanticRegion,x:number,y:number){return x>=r.min[0]&&x<=r.max[0]&&y>=r.min[1]&&y<=r.max[1];}
@@ -71,7 +89,7 @@ export function planPlacements(p:ScenePlan):StudyPlacement[]{
  }
  return out;
 }
-export function sceneBindings(p:ScenePlan){return [...(p.materials??[]),...p.populations.flatMap(p=>p.asset?[p.asset]:[]),...(p.props??[]).map(p=>p.asset)];}
+export function sceneBindings(p:ScenePlan){return [...(p.materials??[]),...(p.surface_layers??[]).map(l=>l.material),...p.populations.flatMap(p=>p.asset?[p.asset]:[]),...(p.props??[]).map(p=>p.asset)];}
 export function studyDomain(p:ScenePlan){return new WorldDomain(p.spacing_m,[48,32,16]);}
 export type StudyMesh={origin:Vec3;data:MeshData};
 export function buildTerrain(p:ScenePlan,backend:"heightfield"|"volume"): {meshes:StudyMesh[];triangles:number;bytes:number;elapsed_ms:number;reads:number}{

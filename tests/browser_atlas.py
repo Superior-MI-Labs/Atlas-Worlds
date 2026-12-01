@@ -273,6 +273,15 @@ with sync_playwright() as p:
     work.locator("#joinSource").select_option("south")
     work.locator("#joinTarget").select_option(index=1)
     work.locator("#previewJoin").click();commit_preview()
+    # Qualify a third exact surface, then blend it on the existing terrain.
+    qualify("fixture.grass")
+    work.locator("#layerMaterial").select_option(label="Fixture grass")
+    work.locator("#layerRegion").select_option(index=1)
+    work.locator("#addMaterialLayer").click();commit_preview()
+    assert len(download(work,"#exportPlan")["surface_layers"])==1
+    assert "480 KiB" in work.locator("#surfaceStats").text_content()
+    work.locator("#surfaceDetail").select_option("vertex")
+    work.locator("#surfaceDetail").select_option("raster")
     before_ai=download(work,"#exportPlan")
     assert len(before_ai["paths"])==1 and len(before_ai["regions"])==1 and len(before_ai["populations"])==1
     assert len(before_ai["rooms"])==2 and len(before_ai["room_connections"])==1

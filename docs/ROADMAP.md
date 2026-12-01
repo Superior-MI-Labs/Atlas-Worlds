@@ -8,17 +8,18 @@ Goal: AI-native world creation for isometric sprite-based games. Visual Atlas is
 - Revision-bound edit batches, manual viewport commands, explicit preview/commit, undo/redo, AI request/reply. Local Ollama is a temporary optional test adapter.
 These are prototypes, not proof of production visual or navigation quality.
 
-## Phase 5 — creator workflow (current)
+## Phase 5 — creator workflow (qualified prototype)
 - Qualified: derived hierarchy and inspector (#32), direct selection and prop transforms (#33), unified exact artwork shelf, blank worlds and room placement (#34). All use existing scene commands; portable project save/open retains bounded history.
 - Qualified and merged (#35): native polyline path drafting and population placement, offline interoperable planner fixture and explicit AI request discard.
 - Qualified and merged (#36): structured room kit authoring and doorway snapping through shared doorway frames and the existing compiler.
 - Qualified and merged (#37): structured path waypoint and population rule editing, authored-record change summary before commit.
 - Qualified and deployed (#38): structured editing of existing room template doors and room instance references, validated scene-file import preview and manifest draft recovery.
-- Current acceptance candidate: complete blank-to-woodland/inn creator workflow in production-bundle browser qualification, with exact synthetic Atlas archives, deterministic project and gameplay export roundtrip, and a separate nonblocking public Atlas artwork evidence check on main.
-- Remaining after candidate: qualify complete workflow, inspect public artwork evidence and address concrete visual/usability defects. Real artwork screenshots are not a human visual review by themselves; record inaccessible evidence rather than claim it. Resolve blocking correctness findings before Phase 6. Avoid separate manual and AI state.
+- Qualified (#39): complete blank-to-woodland/inn creator workflow in production-bundle browser qualification, with exact synthetic Atlas archives, deterministic project and gameplay export roundtrip, and a separate nonblocking public Atlas artwork evidence check on main.
+- Complete UI acceptance passed and deployed. Main public artwork evidence step completed; screenshot review remains distinct from functional qualification. Continue iterative visual/usability improvements without requiring operator approval for routine releases. Avoid separate manual and AI state.
 - Gate: create, inspect, modify, cancel, undo, save, reopen and export a complete woodland/inn scene without rewriting the full manifest; browser tests plus human review.
 
-## Phase 6 — visual and structural fidelity
+## Phase 6 — visual and structural fidelity (current)
+- First candidate: up to four additional exact terrain layers using the shared palette, ordered normalized blending, inward region feather and optional slope restriction. Paths retain priority; the independent raster and both mesh backends share authored weight evaluation.
 - Generalize material fields and layer blends without coupling to vertex density; authored structure materials and directional sprite views, contact and occlusion diagnostics; doors, levels, stairs, attachment and assembly connections only when supported by spatial contracts.
 - Gate: visually review actual Atlas scenes at locked game projection; validate collisions, passage clearance, structural support, sprite pivots and consistent scale. No diagnostic-only claim of production quality.
 

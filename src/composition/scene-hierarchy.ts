@@ -3,8 +3,8 @@ import {collections,type Collection,type EditCommand} from "./scene-edits.ts";
 import {sceneStructures,regionContains,type ScenePlan,type XY} from "./scene-plan.ts";
 export type SceneRecord=Record<string,unknown>;
 export type SceneRecordRef={collection:Collection;index:number};
-export const groupNames:Record<Collection,string>={hills:"Terrain hills",paths:"Paths",regions:"Regions",populations:"Populations",props:"Placed props",structures:"Structures",room_templates:"Room templates",rooms:"Rooms",room_connections:"Room connections",links:"Surface links"};
-const order:Collection[]=["regions","hills","paths","populations","props","structures","room_templates","rooms","room_connections","links"];
+export const groupNames:Record<Collection,string>={hills:"Terrain hills",paths:"Paths",regions:"Regions",populations:"Populations",props:"Placed props",structures:"Structures",room_templates:"Room templates",rooms:"Rooms",room_connections:"Room connections",links:"Surface links",surface_layers:"Material layers"};
+const order:Collection[]=["regions","hills","paths","surface_layers","populations","props","structures","room_templates","rooms","room_connections","links"];
 // The tree is a projection of manifest records, never another world model.
 export function recordAt(p:ScenePlan,ref:SceneRecordRef):SceneRecord{
  assert(collections.includes(ref.collection)&&Number.isSafeInteger(ref.index)&&ref.index>=0,"Invalid scene record reference");
