@@ -1,12 +1,16 @@
 import {assert,type Vec3} from "../terrain/field.ts";
+import {validateSurface,type SurfaceBinding} from "./content-binding.ts";
 import type {XY,Structure,SurfaceLink} from "./scene-plan.ts";
 export type Door={id:string;side:"north"|"south"|"east"|"west";offset_m:number;width_m:number;height_m:number};
-export type RoomTemplate={id:string;size_m:XY;wall_height_m:number;wall_thickness_m:number;doors:Door[];roof:boolean};
+export const roomSurfaceRoles=["floor","wall","roof"] as const;
+export type RoomSurfaceRole=typeof roomSurfaceRoles[number];
+export type RoomSurfaces=Partial<Record<RoomSurfaceRole,SurfaceBinding>>;
+export type RoomTemplate={id:string;size_m:XY;wall_height_m:number;wall_thickness_m:number;doors:Door[];roof:boolean;surfaces?:RoomSurfaces};
 export type RoomInstance={id:string;template:string;center:XY;turns:0|1|2|3;ground_entrances:string[]};
 export type DoorRef={room:string;door:string};
 export type RoomConnection={from:DoorRef;to:DoorRef};
 export type DoorAnchor={id:string;room:string;door:string;surface:string;inside:XY;outside:XY;threshold:XY;normal:XY;floor_z:number;width_m:number;ground:boolean};
-export type RoomPart=Structure&{id:string;role:"floor"|"wall"|"lintel"|"roof";room:string};
+export type RoomPart=Structure&{id:string;role:"floor"|"wall"|"lintel"|"roof";room:string;material?:SurfaceBinding};
 export type RoomLayout={parts:RoomPart[];links:SurfaceLink[];anchors:DoorAnchor[];joins:{from:DoorAnchor;to:DoorAnchor;link:SurfaceLink}[]};
 const record=(o:unknown,keys:string[])=>!!o&&typeof o==="object"&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
 const number=(n:unknown,a:number,b:number)=>typeof n==="number"&&Number.isFinite(n)&&n>=a&&n<=b;
@@ -26,7 +30,8 @@ export function compileRooms(templates:readonly RoomTemplate[]=[],instances:read
  assert(Array.isArray(templates)&&templates.length<=8&&Array.isArray(instances)&&instances.length<=8,"Room assembly budget exceeded");
  const defs=new Map<string,RoomTemplate>();
  for(const t of templates){
-  assert(record(t,["id","size_m","wall_height_m","wall_thickness_m","doors","roof"])&&id(t.id)&&!defs.has(t.id)&&vec(t.size_m,5,12)&&number(t.wall_height_m,2.5,5)&&number(t.wall_thickness_m,.25,.75)&&typeof t.roof==="boolean"&&Array.isArray(t.doors)&&t.doors.length<=4,"Invalid room template");
+  assert((record(t,["id","size_m","wall_height_m","wall_thickness_m","doors","roof"])||record(t,["id","size_m","wall_height_m","wall_thickness_m","doors","roof","surfaces"]))&&id(t.id)&&!defs.has(t.id)&&vec(t.size_m,5,12)&&number(t.wall_height_m,2.5,5)&&number(t.wall_thickness_m,.25,.75)&&typeof t.roof==="boolean"&&Array.isArray(t.doors)&&t.doors.length<=4,"Invalid room template");
+  if(t.surfaces!==undefined){assert(t.surfaces&&typeof t.surfaces==="object"&&!Array.isArray(t.surfaces)&&Object.keys(t.surfaces).every(k=>roomSurfaceRoles.includes(k as RoomSurfaceRole)),"Invalid room surface roles");for(const binding of Object.values(t.surfaces))validateSurface(binding);}
   const doorIds=new Set<string>(),usedSides=new Set<string>();
   for(const d of t.doors){
    assert(record(d,["id","side","offset_m","width_m","height_m"])&&id(d.id)&&!doorIds.has(d.id)&&sides.includes(d.side)&&!usedSides.has(d.side)&&number(d.offset_m,-6,6)&&number(d.width_m,1.5,6)&&number(d.height_m,2.2,t.wall_height_m-.25),"Invalid room doorway");
@@ -50,7 +55,7 @@ export function compileRooms(templates:readonly RoomTemplate[]=[],instances:read
   const prefix="room-"+a.id+"-",floorId=prefix+"floor";
   function part(suffix:string,role:RoomPart["role"],local:XY,size:Vec3,z:number,walkable=false){
    const center=world(local),size_m:Vec3=a.turns%2?[size[1],size[0],size[2]]:size;
-   parts.push({id:prefix+suffix,room:a.id,role,center,size_m,elevation_offset_m:base+z-height(...center),walkable});
+   const material=t.surfaces?.[role==="lintel"?"wall":role];parts.push({id:prefix+suffix,room:a.id,role,center,size_m,elevation_offset_m:base+z-height(...center),walkable,...(material?{material}:{})});
   }
   part("floor","floor",[0,0],[w,h,floor],0,true);
   for(const side of sides){

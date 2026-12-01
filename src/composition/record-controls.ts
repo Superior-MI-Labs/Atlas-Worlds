@@ -1,5 +1,7 @@
 import {assert} from "../terrain/field.ts";
-import type {Door} from "./room-assembly.ts";
+import {roomSurfaceRoles,type Door,type RoomSurfaces} from "./room-assembly.ts";
+import {bindingKey} from "./content-binding.ts";
+import type {QualifiedAsset} from "./ai-handoff.ts";
 import type {ScenePlan,XY} from "./scene-plan.ts";
 import type {SceneRecord,SceneRecordRef} from "./scene-hierarchy.ts";
 type Reader=()=>[string,unknown];
@@ -9,7 +11,7 @@ function number(root:HTMLElement,title:string,key:string,value:number|undefined,
 function readNumber(input:HTMLInputElement,optional=false){if(optional&&input.value==="")return undefined;assert(input.value!==""&&Number.isFinite(input.valueAsNumber)&&input.valueAsNumber>=Number(input.min)&&input.valueAsNumber<=Number(input.max),"Enter valid "+input.getAttribute("aria-label"));return input.valueAsNumber;}
 function select(root:HTMLElement,title:string,key:string,options:[string,string][],value:string){const control=document.createElement("select");control.dataset.field=key;control.setAttribute("aria-label",title);control.replaceChildren(...options.map(([v,t])=>new Option(t,v)));control.value=value;label(root,title,control);return control;}
 function check(root:HTMLElement,title:string,key:string,value:boolean){const control=document.createElement("input");control.type="checkbox";control.checked=value;control.dataset.field=key;control.setAttribute("aria-label",title);label(root,title,control);return control;}
-export function structuredFields(root:HTMLElement,p:ScenePlan,ref:SceneRecordRef,value:SceneRecord):{skip:Set<string>;reads:Reader[]}{
+export function structuredFields(root:HTMLElement,p:ScenePlan,ref:SceneRecordRef,value:SceneRecord,artwork:readonly QualifiedAsset[]=[]):{skip:Set<string>;reads:Reader[]}{
  const skip=new Set<string>(),reads:Reader[]=[];
  const add=(key:string,read:()=>unknown)=>{skip.add(key);reads.push(()=>[key,read()]);};
  if(ref.collection==="populations"){
@@ -37,7 +39,11 @@ export function structuredFields(root:HTMLElement,p:ScenePlan,ref:SceneRecordRef
  }
  if(ref.collection==="surface_layers"){const layer=p.surface_layers![ref.index],panel=group(root,"Material layer");const region=select(panel,"Region","region",[["","Whole terrain"],...(p.regions??[]).map(r=>[r.id,r.name] as [string,string])],layer.region??"");add("region",()=>region.value||undefined);const slope=number(panel,"Minimum slope (blank = unrestricted)","min_slope_deg",layer.min_slope_deg,0,90);add("min_slope_deg",()=>readNumber(slope,true));const info=document.createElement("p");info.textContent="Exact material: "+layer.material.ref.id+" @ "+layer.material.ref.archive_sha256.slice(0,12);panel.append(info);add("material",()=>layer.material);}
  if(ref.collection==="room_templates"){
-  const template=p.room_templates![ref.index],panel=group(root,"Door openings");
+  const template=p.room_templates![ref.index],materials=group(root,"Architectural materials");
+  const qualified=artwork.flatMap(a=>a.binding.kind==="atlas-surface"?[{name:a.name,binding:a.binding}]:[]);const candidates=new Map(qualified.map(a=>[bindingKey(a.binding),a]));for(const b of Object.values(template.surfaces??{})){if(!candidates.has(bindingKey(b)))candidates.set(bindingKey(b),{name:b.ref.id,binding:b});}
+  const selectors=roomSurfaceRoles.map(role=>({role,control:select(materials,role+" material","room_"+role+"_material",[["","Diagnostic"],...Array.from(candidates,([key,item])=>[key,item.name] as [string,string])],template.surfaces?.[role]?bindingKey(template.surfaces[role]!):"")}));
+  add("surfaces",()=>{const result:RoomSurfaces={};for(const {role,control} of selectors){if(!control.value)continue;const chosen=candidates.get(control.value);assert(chosen,"Choose verified artwork");result[role]=chosen.binding;}return Object.keys(result).length?result:undefined;});
+  const panel=group(root,"Door openings");
   const info=document.createElement("p");info.textContent=(p.rooms??[]).filter(r=>r.template===template.id).length+" room instances use this template. All affected geometry and connections must remain valid.";panel.append(info);
   const sides=["north","south","east","west"] as const,used=new Set(template.doors.map(d=>d.id));
   const controls=sides.map(side=>{
