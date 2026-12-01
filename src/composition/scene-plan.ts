@@ -122,8 +122,8 @@ export function buildStructures(p:ScenePlan,showRoofs=true):StudyMesh[]{
   if(!showRoofs&&"role" in b&&b.role==="roof")return [];
   const [x,y]=b.center,[w,h,t]=b.size_m,z=structureBase(p,b),points:Vec3[]=Array.from({length:8},(_,j)=>[x+(j&1?w/2:-w/2),y+(j&2?h/2:-h/2),z+(j&4?t:0)]);
   const faces:{ids:number[];n:Vec3}[]=[{ids:[0,2,3,1],n:[0,0,-1]},{ids:[4,5,7,6],n:[0,0,1]},{ids:[0,1,5,4],n:[0,-1,0]},{ids:[2,6,7,3],n:[0,1,0]},{ids:[0,4,6,2],n:[-1,0,0]},{ids:[1,3,7,5],n:[1,0,0]}];
-  const material="material" in b?b.material:undefined,slot=material?palette.findIndex(v=>bindingKey(v)===bindingKey(material)):-1;const w:Weights=slot>=2?Array.from({length:slot+1},(_,i)=>i===slot?TOTAL:0):"role" in b&&b.role==="roof"?[0,TOTAL]:[TOTAL,0];
-  const buffer=meshBuffer();for(const {ids,n} of faces)for(const j of [0,1,2,0,2,3])buffer.append({p:points[ids[j]],n,w,mask:0});
+  const material="material" in b?b.material:undefined,slot=material?palette.findIndex(v=>bindingKey(v)===bindingKey(material)):-1;const partWeights:Weights=slot>=2?Array.from({length:slot+1},(_,i)=>i===slot?TOTAL:0):"role" in b&&b.role==="roof"?[0,TOTAL]:[TOTAL,0];
+  const buffer=meshBuffer();for(const {ids,n} of faces)for(const j of [0,1,2,0,2,3])buffer.append({p:points[ids[j]],n,w:partWeights,mask:0});
   return [{origin:[1000+i,0,0],data:buffer.finish()}];
  });
 }
