@@ -206,6 +206,15 @@ with sync_playwright() as p:
     study.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
     moved=json.loads(study.locator("#plan").input_value())["props"][1];assert moved["point"]!=[0,0] and moved["asset"]==reply["commands"][0]["value"]["asset"]
     study.locator("#stageCancel").click();assert json.loads(study.locator("#plan").input_value())["props"][1]["point"]==[0,0]
+    # Current scene bindings remain available after clearing the additional shortlist.
+    assert study.locator("#qualifiedAssets li").count()>=7
+    study.locator("#hierarchyFilter").fill("fixture-prop");study.locator("#worldHierarchy button",has_text="fixture-prop").click()
+    original=json.loads(study.locator("#plan").input_value());new_asset=original["props"][0]["asset"]
+    key=study.locator("#propAsset option").filter(has_text="Reference chest").first.get_attribute("value")
+    study.locator("#propAsset").select_option(key);study.locator("#replaceArtwork").click()
+    study.wait_for_function("document.querySelector('#studyView').dataset.editPreview==='true'")
+    changed=json.loads(study.locator("#plan").input_value());assert changed["props"][1]["asset"]==new_asset and changed["populations"]==original["populations"]
+    study.locator("#stageCancel").click()
     assert not study_errors,study_errors
     bad,bad_errors=setup(browser,True)
     bad.locator("#catalogToggle").click()
